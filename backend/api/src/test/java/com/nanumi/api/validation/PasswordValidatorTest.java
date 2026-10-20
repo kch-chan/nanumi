@@ -80,4 +80,21 @@ class PasswordValidatorTest {
   void 한글은_막음() {
     assertThat(messagesOf("나눔이1234!")).containsExactly("비밀번호에는 영문, 숫자, 특수문자만 사용할 수 있습니다.");
   }
+
+  // 비어 있는 경우까지 이 검증기가 직접 알려 주므로 @NotBlank 를 따로 붙이지 않았음
+  // (SignupRequest 주석 참고). 그래서 여기서 빈 값 메시지가 나와야 함
+  @Test
+  @DisplayName("비어 있으면 입력해 달라고 알려 줌")
+  void 빈_값은_막음() {
+    assertThat(messagesOf("")).containsExactly("비밀번호를 입력해 주세요.");
+    assertThat(messagesOf(null)).containsExactly("비밀번호를 입력해 주세요.");
+  }
+
+  // 공백은 출력 가능한 ASCII 라서 아래 ASCII 검사에 걸리지 않으므로 따로 본다
+  @Test
+  @DisplayName("공백이 섞이면 알려 줌")
+  void 공백은_막음() {
+    assertThat(messagesOf("Ab3! efgh")).containsExactly("비밀번호에는 공백을 포함할 수 없습니다.");
+    assertThat(messagesOf("  Ab3!efgh")).containsExactly("비밀번호에는 공백을 포함할 수 없습니다.");
+  }
 }

@@ -102,4 +102,27 @@ class WithdrawnDataPurgeServiceTest {
 
     verify(withdrawnDataEraser, never()).erase(anyInt(), any());
   }
+
+  // 스케줄러가 실제로 부르는 입구임. 기준 시각을 받지 않고 지금 시각으로 돈다
+  // (@Scheduled 가 인자 없는 메서드만 부를 수 있어서 purgeExpired 와 나뉘어 있음)
+  @Test
+  @DisplayName("스케줄 입구도 대상을 찾아 파기를 맡김")
+  void 스케줄_입구() {
+    when(userRepository.findByStatusAndWithdrawnAtBefore(any(), any()))
+        .thenReturn(List.of(withdrawnUser(1)));
+
+    service.purgeOnSchedule();
+
+    verify(withdrawnDataEraser).erase(eq(1), any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("스케줄 입구는 대상이 없어도 조용히 끝남")
+  void 스케줄_입구_대상_없음() {
+    when(userRepository.findByStatusAndWithdrawnAtBefore(any(), any())).thenReturn(List.of());
+
+    service.purgeOnSchedule();
+
+    verify(withdrawnDataEraser, never()).erase(anyInt(), any());
+  }
 }

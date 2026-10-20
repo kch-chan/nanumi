@@ -250,6 +250,26 @@ class AuthControllerTest {
         .andExpect(status().isOk());
   }
 
+  // 몸통을 안 보내면 모든 기기, 리프레시 토큰을 보내면 그 기기만 로그아웃이므로
+  // 컨트롤러가 토큰을 서비스까지 제대로 넘기는지 봐야 함
+  //
+  // 위 테스트는 몸통 없이만 부르므로 `request == null ? null : request.refreshToken()` 의
+  // 한쪽만 지나간다. 이쪽이 반대 방향임
+  @Test
+  @DisplayName("리프레시 토큰을 담아 보내면 그 값이 서비스로 넘어감")
+  void 로그아웃_토큰_전달() throws Exception {
+    when(authService.logout(anyInt(), any())).thenReturn(LogoutResponse.of());
+
+    mockMvc
+        .perform(
+            post("/api/auth/logout")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"폰-토큰\"}"))
+        .andExpect(status().isOk());
+
+    verify(authService).logout(any(), eq("폰-토큰"));
+  }
+
   @Test
   @DisplayName("탈퇴는 200 과 탈퇴 시각을 돌려줌")
   void 탈퇴() throws Exception {

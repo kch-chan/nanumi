@@ -66,4 +66,14 @@ class JacksonConfigTest {
 
     assertThat(form.nickname()).isEqualTo("  나눔이  ");
   }
+
+  // JSON 의 null 은 다듬을 것이 없으므로 그대로 null 로 와야 함
+  // 여기서 NPE 가 나면 동·호를 비워 둔 가입 요청이 500 으로 떨어짐
+  @Test
+  @DisplayName("JSON 이 null 이면 null 로 그대로 둠")
+  void null_은_그대로() {
+    Form form = mapperWithModule().readValue("{\"nickname\":null}", Form.class);
+
+    assertThat(form.nickname()).isNull();
+  }
 }

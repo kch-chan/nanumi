@@ -1,10 +1,13 @@
 package com.nanumi.api.security.password;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 // 스프링을 띄우지 않고 객체만 만들어서 확인함. DB 도 필요 없음
 @DisplayName("비밀번호 인코더")
@@ -67,5 +70,168 @@ class NanumiPasswordEncoderTest {
     other.setPepper("다른-pepper");
 
     assertThat(new NanumiPasswordEncoder(other).matches("Ab3!efgh", encoded)).isFalse();
+  }
+
+  private NanumiPasswordEncoder encoderWith(int iterations) {
+    NanumiPasswordProperties properties = new NanumiPasswordProperties();
+    properties.setIterations(iterations);
+    properties.setPepper("test-pepper");
+    return new NanumiPasswordEncoder(properties);
+  }
+
+  @Nested
+  @DisplayName("잘못된 입력")
+  class 잘못된_입력 {
+
+    @Test
+    @DisplayName("비밀번호가 null 이면 해싱을 거부함")
+    void null_은_해싱_거부() {
+      assertThatThrownBy(() -> encoder.encode(null))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("비밀번호가 비어 있음");
+    }
+
+    // 저장된 해시가 없는 계정(소셜 로그인만 쓰는 계정 등)에서 null 이 올 수 있음
+    @Test
+    @DisplayName("담아 둔 해시가 없으면 검증은 실패로 봄")
+    void 해시가_없으면_실패() {
+      assertThat(encoder.matches("Ab3!efgh", null)).isFalse();
+      assertThat(encoder.matches("Ab3!efgh", "")).isFalse();
+    }
+
+    @Test
+    @DisplayName("원문이 null 이면 검증은 실패로 봄")
+    void 원문이_null_이면_실패() {
+      assertThat(encoder.matches(null, encoder.encode("Ab3!efgh"))).isFalse();
+    }
+  }
+
+  // 형식이 깨진 해시는 예외를 던지지 않고 "검증 실패" 로 다뤄야 함
+  // 던지면 로그인 한 번에 500 이 나가고, 어느 계정의 해시가 깨졌는지가 응답으로 드러남
+  @Nested
+  @DisplayName("형식이 깨진 해시")
+  class 깨진_해시 {
+
+    @Test
+    @DisplayName("조각 수가 모자라면 실패로 봄")
+    void 조각_수_부족() {
+      assertThat(encoder.matches("Ab3!efgh", "$nanumi$1$1000$c2FsdA")).isFalse();
+    }
+
+    @Test
+    @DisplayName("접두사가 다르면 실패로 봄")
+    void 접두사_불일치() {
+      assertThat(encoder.matches("Ab3!efgh", "$other$1$1000$c2FsdA$aGFzaA")).isFalse();
+    }
+
+    @Test
+    @DisplayName("반복 횟수가 1 보다 작으면 실패로 봄")
+    void 반복_횟수가_0() {
+      assertThat(encoder.matches("Ab3!efgh", "$nanumi$1$0$c2FsdA$aGFzaA")).isFalse();
+    }
+
+    @Test
+    @DisplayName("salt 나 hash 가 비어 있으면 실패로 봄")
+    void 빈_salt() {
+      assertThat(encoder.matches("Ab3!efgh", "$nanumi$1$1000$$aGFzaA")).isFalse();
+    }
+
+    @Test
+    @DisplayName("숫자가 아닌 자리가 있으면 실패로 봄")
+    void 숫자가_아님() {
+      assertThat(encoder.matches("Ab3!efgh", "$nanumi$x$1000$c2FsdA$aGFzaA")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Base64 가 깨져 있으면 실패로 봄")
+    void base64_깨짐() {
+      assertThat(encoder.matches("Ab3!efgh", "$nanumi$1$1000$!!!$aGFzaA")).isFalse();
+    }
+  }
+
+  // 예전에 BCrypt 로 담아 둔 계정도 로그인은 되어야 하고, 그 참에 새 형식으로 갈아타야 함
+  @Nested
+  @DisplayName("예전 BCrypt 해시")
+  class 예전_BCrypt {
+
+    private final String bcryptHash = new BCryptPasswordEncoder().encode("Ab3!efgh");
+
+    @Test
+    @DisplayName("BCrypt 해시도 검증은 통과함")
+    void 검증_통과() {
+      assertThat(encoder.matches("Ab3!efgh", bcryptHash)).isTrue();
+      assertThat(encoder.matches("틀린비번", bcryptHash)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BCrypt 해시인지 알아봄")
+    void 알아봄() {
+      assertThat(encoder.isLegacyHash(bcryptHash)).isTrue();
+      assertThat(encoder.isLegacyHash(encoder.encode("Ab3!efgh"))).isFalse();
+      assertThat(encoder.isLegacyHash(null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("BCrypt 해시는 무조건 새 형식으로 갈아탐")
+    void 무조건_갈아탐() {
+      assertThat(encoder.upgradeEncoding(bcryptHash)).isTrue();
+    }
+  }
+
+  @Nested
+  @DisplayName("다시 해싱해야 하는지 판단")
+  class 재해싱_판단 {
+
+    @Test
+    @DisplayName("지금 파라미터로 만든 해시는 그대로 둠")
+    void 그대로_둠() {
+      assertThat(encoder.upgradeEncoding(encoder.encode("Ab3!efgh"))).isFalse();
+    }
+
+    // 반복 횟수를 올린 뒤 로그인하면 그 자리에서 새 파라미터로 다시 해싱되어야 함
+    @Test
+    @DisplayName("반복 횟수가 설정보다 낮으면 갈아탐")
+    void 반복_횟수가_낮으면() {
+      String oldHash = encoderWith(1000).encode("Ab3!efgh");
+
+      assertThat(encoderWith(2000).upgradeEncoding(oldHash)).isTrue();
+    }
+
+    @Test
+    @DisplayName("해시가 없거나 읽지 못하면 갈아타지 않음")
+    void 읽지_못하면() {
+      assertThat(encoder.upgradeEncoding(null)).isFalse();
+      assertThat(encoder.upgradeEncoding("")).isFalse();
+      assertThat(encoder.upgradeEncoding("$nanumi$1$1000$c2FsdA")).isFalse();
+    }
+  }
+
+  @Nested
+  @DisplayName("설정값 안전 장치")
+  class 설정값_안전장치 {
+
+    @Test
+    @DisplayName("반복 횟수가 1 보다 작으면 해싱을 거부함")
+    void 반복_횟수가_1_미만() {
+      assertThatThrownBy(() -> encoderWith(0).encode("Ab3!efgh"))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("1 이상이어야 함");
+    }
+
+    // 저장 형식에 반복 횟수가 그대로 들어가서 자릿수만큼 해시가 길어짐.
+    // 기본값 100000(6자리)이 정확히 83자로 칸을 꽉 채우고 있어 7자리가 되면 넘침
+    @Test
+    @DisplayName("해시가 accounts.password 칸보다 길어지는 설정이면 기동을 막음")
+    void 칸보다_길어지면_기동_거부() {
+      assertThatThrownBy(() -> encoderWith(1_000_000).capacityCheck())
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("84자 > 83자");
+    }
+
+    @Test
+    @DisplayName("기본값(10만)은 칸에 정확히 들어감")
+    void 기본값은_통과() {
+      assertThat(encoderWith(100_000).encode("Ab3!efgh")).hasSize(83);
+    }
   }
 }

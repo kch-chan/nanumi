@@ -106,4 +106,16 @@ class SafeTextValidatorTest {
   void 메시지는_하나() {
     assertThat(messagesOf("<script>&lt;javascript:")).hasSize(1);
   }
+
+  // 제어문자도 보이지 않는 문자로 막는다
+  //
+  // HTTP 요청 경로에서는 SanitizingStringDeserializer 가 먼저 걷어내므로 여기까지 오지 않지만,
+  // 검증기 자체의 계약이므로 직접 확인해 둔다. 역직렬화를 거치지 않고 이 검증기를 쓰는
+  // 자리가 생기면 이 분기가 실제 방어선이 됨
+  @Test
+  @DisplayName("제어문자도 막음")
+  void 제어문자() {
+    assertThat(messagesOf("행복\n아파트")).containsExactly("보이지 않는 문자는 사용할 수 없습니다.");
+    assertThat(messagesOf("행복\u0000아파트")).containsExactly("보이지 않는 문자는 사용할 수 없습니다.");
+  }
 }

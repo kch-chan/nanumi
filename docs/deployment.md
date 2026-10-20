@@ -22,15 +22,31 @@ docker compose up -d
 cd backend/api && ./mvnw spring-boot:run
 ```
 
-`docker compose up -d` 가 PostgreSQL 컨테이너를 띄우면서 `nanumi_dev` DB 와 `abc` 계정까지 만들어 줍니다. 테이블은 앱이 뜰 때 Flyway 가 `db/migration` 의 SQL 로 만듭니다.
+`docker compose up -d` 가 PostgreSQL 컨테이너를 띄우면서 `nanumi_dev` 와 `nanumi_test` DB, 그리고 계정까지 만들어 줍니다. 테이블은 앱이 뜰 때 Flyway 가 `db/migration` 의 SQL 로 만듭니다.
 
-`application.yml` 의 개발용 기본값이 컨테이너 설정과 같으므로 `.env.dev` 도 필요 없습니다.
+**계정과 pepper 는 저장소에 없습니다.** 저장소 루트의 `.env` 에 적고, 그 파일은 git 에 올라가지 않습니다(팀 공유 드라이브로 주고받습니다). 그래서 **클론한 뒤 처음 할 일은 `.env` 를 만드는 것**입니다.
+
+```bash
+cp docs/env.example .env      # 그리고 값을 채움 (실제 값은 팀 드라이브에서 받음)
+docker compose up -d
+```
+
+한 파일을 두 곳이 읽습니다.
+
+| 읽는 쪽 | 어떻게 |
+| --- | --- |
+| docker compose | 자기 파일과 같은 폴더(저장소 루트)의 `.env` 를 자동으로 읽어 DB 컨테이너를 만듦 |
+| Spring | `application.yml` 의 `spring.config.import` 가 읽음. Maven 이 아니라 Spring 이 읽으므로 **IDE 의 Run 버튼에서도 적용됨** |
+
+그래서 DB 계정이 저장소 안에 한 번도 적히지 않고, 컨테이너와 앱이 같은 값을 봅니다.
 
 | | 값 |
 | --- | --- |
 | 주소 | `127.0.0.1:5432` |
-| DB | `nanumi_dev` |
-| 계정 | `abc` / `aadd123` |
+| DB | `nanumi_dev` (테스트는 `nanumi_test`) |
+| 계정 | `.env` 의 `DB_USERNAME` / `DB_PASSWORD` |
+
+`.env` 가 없으면 `docker compose` 가 그 자리에서 멈추고 무엇을 하라고 알려 줍니다(`${DB_USERNAME:?...}`). 앱은 `PASSWORD_PEPPER` 가 비어 있으면 `NanumiPasswordProperties` 가 기동을 막습니다. 계정을 바꿀 때는 기존 볼륨이 옛 계정으로 만들어져 있으므로 `docker compose down -v` 로 지운 뒤 다시 올려야 합니다.
 
 JWT 키도 받을 필요가 없습니다. `keys/*.pem` 은 `.gitignore` 대상이라 새로 받은 저장소에는 없는데, 개발 프로필은 `jwt.generate-key-if-missing: true` 라서 기동할 때 한 쌍을 만들어 씁니다. 재시작하면 기존 토큰이 무효가 되지만 다시 로그인하면 됩니다.
 

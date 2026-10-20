@@ -12,11 +12,23 @@
 # 개발용 DB(nanumi_dev)와 따로 nanumi_test 를 씀. 테스트가 개발 데이터를 건드리지 않게 하기 위함임
 # (docker-compose.yml 이 컨테이너를 만들 때 두 DB 를 함께 만듦)
 spring:
+  # 계정·pepper 는 git 에 두지 않음. 저장소 루트의 .env 를 읽음
+  # (git 에 올라가지 않음. 팀 공유 드라이브로 주고받음. 형식은 docs/env.example)
+  #
+  # 없으면 기동이 실패함. 그게 의도임 — 기본값을 두면 그 값이 다시 git 에 남는다.
+  # CI 는 이 파일이 없고 워크플로가 TEST_DB_* 와 TEST_PASSWORD_PEPPER 를 환경 변수로 넣어 줌
+  #
+  # 경로가 둘인 이유는 application.yml 의 같은 설정 주석 참고
+  config:
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:../../.env[.properties]
+
   datasource:
     driver-class-name: org.postgresql.Driver
     url: ${TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/nanumi_test}
-    username: ${TEST_DB_USERNAME:abc}
-    password: ${TEST_DB_PASSWORD:aadd123}
+    username: ${TEST_DB_USERNAME}
+    password: ${TEST_DB_PASSWORD}
 
   # 마이그레이션을 켜 둠. 이게 실제로 돌아야 스키마가 만들어지고,
   # 아래 validate 가 엔티티와 맞는지 확인해 줌
@@ -45,6 +57,8 @@ nanumi:
     password:
       # 테스트에서만 쓰는 pepper. 운영·개발 값과 달라도 됨(테스트마다 새로 해싱하므로)
       # 다만 비어 있으면 NanumiPasswordProperties 가 기동을 막으므로 반드시 있어야 함
-      pepper: nanumi-test-pepper
+      #
+      # 값은 git 에 두지 않음. 로컬은 .env.dev(settings.xml 에서 생성), CI 는 워크플로의 환경 변수
+      pepper: ${TEST_PASSWORD_PEPPER}
       # 해싱을 여러 번 하는 테스트가 있어서 반복 횟수를 낮춰 둠. 보안과 무관한 값임
       iterations: 1000

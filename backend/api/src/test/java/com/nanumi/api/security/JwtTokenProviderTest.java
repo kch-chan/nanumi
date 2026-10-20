@@ -5,12 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.nanumi.api.config.JwtConfig;
 import com.nanumi.api.security.JwtTokenProvider.TokenType;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.util.Base64;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 // 키 파일을 두지 않고, 테스트 안에서 만든 키를 PEM 본문으로 넘겨서 확인함
 // 운영에서 비밀 저장소가 파일 대신 문자열로 키를 줄 때와 같은 경로임
@@ -98,5 +102,85 @@ class JwtTokenProviderTest {
     assertThat(provider.resolveUserId(token + "x", TokenType.ACCESS)).isEmpty();
     assertThat(provider.resolveUserId("전혀 토큰이 아님", TokenType.ACCESS)).isEmpty();
     assertThat(provider.resolveUserId(null, TokenType.ACCESS)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("리프레시 토큰 수명을 알려 줌")
+  void 리프레시_수명() throws Exception {
+    assertThat(providerWith(900_000L).getRefreshTokenExpiration()).isEqualTo(1_209_600_000L);
+  }
+
+  private JwtTokenProvider initialized(JwtConfig config) throws Exception {
+    JwtTokenProvider provider = new JwtTokenProvider(config);
+    Method init = JwtTokenProvider.class.getDeclaredMethod("init");
+    init.setAccessible(true);
+    init.invoke(provider);
+    return provider;
+  }
+
+  // 운영은 Render Secret Files 가 /etc/secrets/*.pem 에 파일로 놓아 주므로 이 경로로 읽는다
+  @Nested
+  @DisplayName("키를 파일에서 읽기")
+  class 파일에서_읽기 {
+
+    @Test
+    @DisplayName("경로로 넣은 키로도 토큰을 만들고 읽음")
+    void 경로로_넣은_키(@TempDir Path dir) throws Exception {
+      Path priv = dir.resolve("private_key.pem");
+      Path pub = dir.resolve("public_key.pem");
+      Files.writeString(priv, privateKeyPem);
+      Files.writeString(pub, publicKeyPem);
+
+      JwtConfig config = new JwtConfig();
+      // 본문은 비워 두고 경로만 줌 -> pemOf 가 파일을 읽는 쪽으로 감
+      config.setPrivateKeyPath("file:" + priv.toAbsolutePath());
+      config.setPublicKeyPath("file:" + pub.toAbsolutePath());
+      config.setAccessTokenExpiration(900_000L);
+      config.setRefreshTokenExpiration(1_209_600_000L);
+
+      JwtTokenProvider provider = initialized(config);
+      String token = provider.createAccessToken(7);
+
+      assertThat(provider.resolveUserId(token, TokenType.ACCESS)).contains(7);
+    }
+  }
+
+  // 저장소를 새로 받으면 keys/*.pem 이 없다(.gitignore 대상). 개발·테스트 프로필은
+  // 그때 기동이 실패하지 않도록 한 쌍 만들어 쓴다. 운영은 이 설정이 false 라 여기로 오지 않음
+  @Nested
+  @DisplayName("키가 없을 때 임시 생성")
+  class 임시_생성 {
+
+    @Test
+    @DisplayName("키가 하나도 없으면 만들어서 씀")
+    void 없으면_만듦() throws Exception {
+      JwtConfig config = new JwtConfig();
+      config.setGenerateKeyIfMissing(true);
+      config.setAccessTokenExpiration(900_000L);
+      config.setRefreshTokenExpiration(1_209_600_000L);
+
+      JwtTokenProvider provider = initialized(config);
+      String token = provider.createAccessToken(11);
+
+      assertThat(provider.resolveUserId(token, TokenType.ACCESS)).contains(11);
+    }
+
+    // 설정에 키가 들어 있으면 임시 생성으로 가지 않고 그 키를 써야 함
+    // 안 그러면 재시작마다 키가 바뀌어 발급된 토큰이 전부 무효가 됨
+    @Test
+    @DisplayName("설정에 키가 있으면 임시 생성하지 않고 그 키를 씀")
+    void 있으면_그_키를_씀() throws Exception {
+      JwtConfig withKey = new JwtConfig();
+      withKey.setGenerateKeyIfMissing(true);
+      withKey.setPrivateKey(privateKeyPem);
+      withKey.setPublicKey(publicKeyPem);
+      withKey.setAccessTokenExpiration(900_000L);
+      withKey.setRefreshTokenExpiration(1_209_600_000L);
+
+      String token = initialized(withKey).createAccessToken(5);
+
+      // 같은 키를 쓴 다른 인스턴스가 읽어낼 수 있으면 임시 키가 아니라는 뜻임
+      assertThat(providerWith(900_000L).resolveUserId(token, TokenType.ACCESS)).contains(5);
+    }
   }
 }

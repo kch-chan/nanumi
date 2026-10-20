@@ -76,6 +76,22 @@ class GlobalExceptionHandlerTest {
     assertThat(response.getBody().message()).doesNotContain("DB");
   }
 
+  // 스프링이 처리하는 경로에서 5xx 가 나올 수도 있음(비동기 요청 시간 초과 등).
+  // 그때도 원인이 응답에 섞이지 않고 500 고정 문구로 나가야 하며, 원인은 로그에만 남음
+  @Test
+  @DisplayName("스프링이 처리한 5xx 도 500 고정 문구로 나감")
+  void 스프링_5xx() {
+    Object body =
+        invokeHandleExceptionInternal(
+            new RuntimeException("안쪽 사정"), null, HttpStatus.SERVICE_UNAVAILABLE);
+
+    assertThat(body).isInstanceOf(ErrorResponse.class);
+    ErrorResponse error = (ErrorResponse) body;
+    assertThat(error.status()).isEqualTo(503);
+    assertThat(error.message()).isEqualTo("요청을 처리하지 못했습니다.");
+    assertThat(error.message()).doesNotContain("안쪽");
+  }
+
   // 스프링이 만든 ProblemDetail 이 그대로 나가면 프런트가 message 를 못 읽음
   @Test
   @DisplayName("스프링이 만든 본문은 우리 형식으로 바꿔서 내보냄")

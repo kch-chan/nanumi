@@ -259,10 +259,18 @@ jobs:
         if: matrix.project.type == 'maven'
         working-directory: ${{ matrix.project.dir }}
         env:
-          # 위 서비스 컨테이너를 가리킴. application-test.yml 의 기본값과 같지만 명시해 둠
+          # 위 서비스 컨테이너를 가리킴
+          #
+          # application-test.yml 에는 계정·pepper 기본값이 없음(자격증명 모양의 값을 git 에서 뺐음).
+          # 로컬은 ~/.m2/settings.xml 에서 만들어진 .env.dev 로 받지만 CI 에는 그 파일이 없으므로
+          # 여기서 환경 변수로 넣어 준다.
+          #
+          # 이 값들은 러너 안에서만 2~3분 살아 있는 서비스 컨테이너용이라 비밀이 아니다.
+          # 운영 비밀값은 여기에 절대 넣지 않는다(Render 대시보드에만 둠)
           TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/nanumi_test
           TEST_DB_USERNAME: abc
           TEST_DB_PASSWORD: aadd123
+          TEST_PASSWORD_PEPPER: ci-only-test-pepper
         run: |
           if [ -f "mvnw" ]; then
             chmod +x ./mvnw

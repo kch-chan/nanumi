@@ -1,12 +1,14 @@
 package com.nanumi.api.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.nanumi.api.config.ClientIpProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties.ForwardHeadersStrategy;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 @DisplayName("접속자 IP 고르기")
@@ -132,6 +134,50 @@ class ClientIpResolverTest {
       String ip = resolverWith(2).resolve(requestFrom(PROXY_IP, REAL_IP));
 
       assertThat(ip).isEqualTo(REAL_IP);
+    }
+  }
+
+  // forward-headers-strategy 를 켜면 스프링이 X-Forwarded-For 를 떼어 내고
+  // getRemoteAddr() 를 "목록의 맨 앞" 으로 바꿔 놓는다. 맨 앞은 요청하는 쪽이 지어낼 수 있는
+  // 자리라서, 그 상태로 두면 헤더만 바꿔 가며 시도 제한을 그대로 통과할 수 있다.
+  // 둘을 같이 켜 둔 것을 기동할 때 알아챌 수 있어야 함
+  @Nested
+  @DisplayName("설정 충돌 경고")
+  class 설정_충돌 {
+
+    private ClientIpResolver resolverWith(int trustedProxyCount, ForwardHeadersStrategy strategy) {
+      ClientIpProperties properties = new ClientIpProperties();
+      properties.setTrustedProxyCount(trustedProxyCount);
+
+      ServerProperties serverProperties = new ServerProperties();
+      serverProperties.setForwardHeadersStrategy(strategy);
+
+      return new ClientIpResolver(properties, serverProperties);
+    }
+
+    @Test
+    @DisplayName("둘을 같이 켜 두면 경고하고도 기동은 계속함")
+    void 충돌하면_경고() {
+      ClientIpResolver resolver = resolverWith(1, ForwardHeadersStrategy.FRAMEWORK);
+
+      // 기동을 막지는 않음. 운영 중인 서버가 이 설정 때문에 뜨지 못하면 더 나쁨
+      assertThatCode(resolver::warnOnConflictingSetting).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("프록시 수가 0 이면 경고할 것이 없음")
+    void 프록시_0_이면_무관() {
+      ClientIpResolver resolver = resolverWith(0, ForwardHeadersStrategy.FRAMEWORK);
+
+      assertThatCode(resolver::warnOnConflictingSetting).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("none 으로 두면 경고할 것이 없음")
+    void none_이면_무관() {
+      ClientIpResolver resolver = resolverWith(1, ForwardHeadersStrategy.NONE);
+
+      assertThatCode(resolver::warnOnConflictingSetting).doesNotThrowAnyException();
     }
   }
 }

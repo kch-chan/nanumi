@@ -1,9 +1,13 @@
 package com.nanumi.api.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("개인정보 보유 기한 설정값")
 class PrivacyPropertiesTest {
@@ -27,5 +31,26 @@ class PrivacyPropertiesTest {
     properties.setWithdrawnRetentionDays(7);
 
     assertThat(properties.getWithdrawnRetentionDays()).isEqualTo(7);
+  }
+
+  // WithdrawnDataPurgeService 는 now.minusDays(이 값) 을 기준 시각으로 쓴다.
+  // 0 이면 탈퇴한 사람이 즉시 파기 대상이 되고, 음수면 기준 시각이 미래가 되어
+  // 탈퇴한 모든 회원이 한 번에 파기된다. 되돌릴 수 없는 삭제이므로 값을 받는 자리에서 막는다
+  @ParameterizedTest
+  @ValueSource(ints = {0, -1, -30})
+  @DisplayName("보유 기한이 1 보다 작으면 기동을 막음")
+  void 기한이_1_미만이면_기동_거부(int days) {
+    PrivacyProperties properties = new PrivacyProperties();
+    properties.setWithdrawnRetentionDays(days);
+
+    assertThatThrownBy(properties::valueCheck)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("1 이상이어야 함");
+  }
+
+  @Test
+  @DisplayName("기본값 30일은 통과함")
+  void 기본값은_통과() {
+    assertThatCode(new PrivacyProperties()::valueCheck).doesNotThrowAnyException();
   }
 }

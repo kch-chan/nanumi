@@ -38,6 +38,7 @@ import com.nanumi.api.security.password.NanumiPasswordEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -609,6 +610,80 @@ class AuthServiceTest {
 
       // 계정 단위로 싹 지우는 일은 재사용이 감지됐을 때만 해야 함
       verify(refreshTokenRepository, never()).deleteByAccount_Id(account.getId());
+    }
+
+    // 서명이 통과한 토큰이 다른 계정의 행을 가리키는 일은 없어야 하지만, 확인해서 손해 볼 것 없음
+    @Test
+    @DisplayName("담아 둔 행이 다른 계정 것이면 그 행만 지우고 거부함")
+    void 다른_계정의_행() throws Exception {
+      Account mine = accountOf(userWithId(1));
+
+      Account other = Account.builder().user(userWithId(2)).email("other@example.com").build();
+      ReflectionTestUtils.setField(other, "id", 99);
+      RefreshToken othersRow = storedToken(other, "토큰", LocalDateTime.now().plusDays(1));
+
+      when(jwtTokenProvider.resolveUserId("토큰", TokenType.REFRESH)).thenReturn(Optional.of(1));
+      when(accountRepository.findByUser_Id(1)).thenReturn(Optional.of(mine));
+      when(refreshTokenRepository.findByTokenHash(sha256Hex("토큰")))
+          .thenReturn(Optional.of(othersRow));
+
+      assertThatThrownBy(() -> authService.refresh(new RefreshRequest("토큰")))
+          .isInstanceOf(CustomException.class)
+          .extracting("errorCode")
+          .isEqualTo(ErrorCode.INVALID_TOKEN);
+
+      verify(refreshTokenRepository).delete(othersRow);
+      verify(refreshTokenRepository, never()).deleteByAccount_Id(mine.getId());
+    }
+
+    // 탈퇴하면 리프레시 토큰을 전부 지우지만, 그 사이에 들어온 요청까지 막아야 함
+    @Test
+    @DisplayName("탈퇴한 계정은 재발급을 거부함")
+    void 탈퇴한_계정은_거부() throws Exception {
+      User user = userWithId(1);
+      user.withdraw("그냥");
+      Account account = accountOf(user);
+      RefreshToken row = storedToken(account, "토큰", LocalDateTime.now().plusDays(1));
+
+      when(jwtTokenProvider.resolveUserId("토큰", TokenType.REFRESH)).thenReturn(Optional.of(1));
+      when(accountRepository.findByUser_Id(1)).thenReturn(Optional.of(account));
+      when(refreshTokenRepository.findByTokenHash(sha256Hex("토큰"))).thenReturn(Optional.of(row));
+
+      assertThatThrownBy(() -> authService.refresh(new RefreshRequest("토큰")))
+          .isInstanceOf(CustomException.class)
+          .extracting("errorCode")
+          .isEqualTo(ErrorCode.WITHDRAWN_USER);
+    }
+
+    // 상한이 없으면 로그인할 때마다 토큰 행이 하나씩 늘어나 끝없이 쌓임
+    @Test
+    @DisplayName("기기 수가 상한을 넘으면 오래된 것부터 지움")
+    void 기기_수_상한() throws Exception {
+      Account account = accountOf(userWithId(1));
+      RefreshToken used = storedToken(account, "쓰던-토큰", LocalDateTime.now().plusDays(1));
+
+      // 새 행까지 더해 상한(5)을 넘긴 상태를 흉내 냄
+      List<RefreshToken> alive = new ArrayList<>();
+      for (int i = 0; i < 7; i++) {
+        alive.add(storedToken(account, "기기-" + i, LocalDateTime.now().plusDays(1)));
+      }
+
+      when(jwtTokenProvider.resolveUserId("쓰던-토큰", TokenType.REFRESH)).thenReturn(Optional.of(1));
+      when(accountRepository.findByUser_Id(1)).thenReturn(Optional.of(account));
+      when(refreshTokenRepository.findByTokenHash(sha256Hex("쓰던-토큰")))
+          .thenReturn(Optional.of(used));
+      when(refreshTokenRepository.findByAccount_IdOrderByCreatedAtAsc(account.getId()))
+          .thenReturn(alive);
+      when(jwtTokenProvider.createAccessToken(1)).thenReturn("새-액세스");
+      when(jwtTokenProvider.createRefreshToken(1)).thenReturn("새-리프레시");
+      when(jwtTokenProvider.getRefreshTokenExpiration()).thenReturn(1_209_600_000L);
+
+      authService.refresh(new RefreshRequest("쓰던-토큰"));
+
+      // 7 - 5 = 2 개가 오래된 순서로 밀려나야 함
+      verify(refreshTokenRepository).delete(alive.get(0));
+      verify(refreshTokenRepository).delete(alive.get(1));
+      verify(refreshTokenRepository, never()).delete(alive.get(2));
     }
   }
 

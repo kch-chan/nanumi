@@ -226,6 +226,152 @@
                 </execution>
             </executions>
         </plugin>
+
+			<!-- JaCoCo: 테스트 커버리지 측정
+			     리포트: target/site/jacoco/index.html (브라우저로 열어 봄)
+			     요약:   target/site/jacoco/jacoco.csv
+
+			     Lombok 이 만든 메서드는 집계에서 빠짐(lombok.config 의
+			     addLombokGeneratedAnnotation = true 가 @lombok.Generated 를 붙여 주고
+			     JaCoCo 가 그 표시를 보고 건너뛴다). 사람이 쓰지 않은 코드라 테스트 대상이 아님 -->
+			<plugin>
+				<groupId>org.jacoco</groupId>
+				<artifactId>jacoco-maven-plugin</artifactId>
+				<version>0.8.15</version>
+				<configuration>
+					<excludes>
+						<!-- main() 하나뿐이고 하는 일은 SpringApplication.run 호출임.
+						     덮으려면 테스트 안에서 앱을 통째로 띄워야 하는데, 그건 ApiApplicationTest 가
+						     이미 @SpringBootTest 로 하고 있음. 같은 것을 두 번 띄워 봐야 얻는 게 없음 -->
+						<exclude>com/nanumi/api/ApiApplication.class</exclude>
+					</excludes>
+				</configuration>
+				<executions>
+					<!-- 테스트에 커버리지 측정 에이전트를 붙임 -->
+					<execution>
+						<id>prepare-agent</id>
+						<goals>
+							<goal>prepare-agent</goal>
+						</goals>
+					</execution>
+					<!-- 테스트가 끝난 뒤 리포트를 만듦 -->
+					<execution>
+						<id>report</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>report</goal>
+						</goals>
+					</execution>
+					<!-- 기준 밑으로 내려가면 빌드를 실패시킴(되돌아가기 방지용 톱니)
+					     기준을 올릴 때는 실제로 달성한 뒤에 올림. 미리 높여 두면
+					     "원래 빨간 빌드" 가 되어 아무도 보지 않게 됨 -->
+					<execution>
+						<id>check</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>check</goal>
+						</goals>
+						<configuration>
+							<rules>
+								<rule>
+									<element>BUNDLE</element>
+									<limits>
+										<!-- 남은 미커버 6줄은 전부 도달 불가임
+										     (JDK 에 항상 있는 알고리즘의 catch 2곳,
+										      Jackson 이 호출 전에 걸러 내는 null 분기,
+										      권한 규칙이 없어 발화할 수 없는 accessDeniedHandler) -->
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.99</minimum>
+										</limit>
+										<limit>
+											<counter>INSTRUCTION</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.98</minimum>
+										</limit>
+										<!-- BRANCH 를 99 로 두지 않은 이유:
+										     분기에는 위의 도달 불가 코드와 방어적 null 검사가 섞여 있어
+										     99% 를 맞추려면 의미 없는 테스트를 쓰거나 클래스를 빼야 함.
+										     지금 달성치에 맞춰 두고 실제로 올라갈 때 같이 올림 -->
+										<limit>
+											<counter>BRANCH</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.92</minimum>
+										</limit>
+									</limits>
+								</rule>
+							</rules>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!-- 커버리지 수치를 빌드 로그에 찍음
+			     JaCoCo 는 숫자를 파일(target/site/jacoco/)에만 쓰고 로그에는 남기지 않는다.
+			     check 는 통과하면 "All coverage checks have been met." 한 줄뿐이라,
+			     수치를 아무도 보지 않게 되고 기준을 올릴 때를 놓친다.
+			     CI 로그와 PR 검사에서 바로 보이게 하려고 요약 한 줄을 찍는다
+
+			     왜 Groovy 인가: Ant 는 산술을 못 하고(ant-contrib 필요), 셸 awk 는 Windows 에서
+			     보장되지 않는다. 이쪽은 JVM 에서 돌아서 로컬·CI 가 같게 동작함.
+			     의존성이 부담되면 이 플러그인을 지우고 ci.yml 에 awk 한 줄을 넣는 쪽으로 바꿔도 됨
+
+			     jacoco 보다 뒤에 선언해야 함(같은 verify 단계에서는 선언 순서대로 돎) -->
+			<plugin>
+				<groupId>org.codehaus.gmavenplus</groupId>
+				<artifactId>gmavenplus-plugin</artifactId>
+				<version>5.1.0</version>
+				<dependencies>
+					<dependency>
+						<groupId>org.apache.groovy</groupId>
+						<artifactId>groovy</artifactId>
+						<version>4.0.33</version>
+					</dependency>
+				</dependencies>
+				<executions>
+					<execution>
+						<id>coverage-summary</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>execute</goal>
+						</goals>
+						<configuration>
+							<scripts>
+								<script><![CDATA[
+// 경로를 문자열로 박지 않고 project 에서 런타임에 받음
+// ${...} 로 쓰면 Maven 이 먼저 치환해 버리고, Windows 역슬래시가 Groovy escape 로 깨진다
+def csv = new File(project.build.directory, "site/jacoco/jacoco.csv")
+if (!csv.exists()) {
+  log.warn("JaCoCo 리포트가 없어 커버리지 요약을 건너뜀 (테스트를 건너뛴 빌드일 수 있음)")
+  return
+}
+
+long im = 0, ic = 0, bm = 0, bc = 0, lm = 0, lc = 0
+csv.readLines().drop(1).each { line ->
+  def c = line.split(",")
+  im += c[3] as long; ic += c[4] as long
+  bm += c[5] as long; bc += c[6] as long
+  lm += c[7] as long; lc += c[8] as long
+}
+
+def pct = { long covered, long missed ->
+  long total = covered + missed
+  total == 0 ? 100.0d : covered * 100.0d / total
+}
+
+// 라벨을 ASCII 로 둠. Windows 콘솔(cp949)에서 돌리면 한글이 깨져 나온다
+log.info(String.format(
+    "Coverage  Line %.2f%% (%d/%d)   Branch %.2f%% (%d/%d)   Instruction %.2f%% (%d/%d)",
+    pct(lc, lm), lc, lc + lm,
+    pct(bc, bm), bc, bc + bm,
+    pct(ic, im), ic, ic + im))
+								]]></script>
+							</scripts>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
 		</plugins>
 	</build>
 

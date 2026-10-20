@@ -1,6 +1,8 @@
 package com.nanumi.api.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -55,5 +57,50 @@ class CorsPropertiesTest {
 
     assertThat(properties.getAllowedOrigins()).containsExactly("https://nanumi.com");
     assertThat(properties.getMaxAge()).isEqualTo(60L);
+  }
+
+  // 운영에서 CORS_ALLOWED_ORIGINS 를 빠뜨리면 기동은 성공하고 프런트 요청만 전부 막힌다.
+  // 원인이 서버 로그가 아니라 브라우저 콘솔에만 나타나므로 값을 받는 자리에서 막는다
+  @Test
+  @DisplayName("허용 출처가 비어 있으면 기동을 막음")
+  void 빈_목록은_기동_거부() {
+    CorsProperties properties = new CorsProperties();
+
+    assertThatThrownBy(properties::valueCheck)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("CORS_ALLOWED_ORIGINS");
+  }
+
+  @Test
+  @DisplayName("빈 항목이 섞여 있으면 기동을 막음")
+  void 빈_항목은_기동_거부() {
+    CorsProperties properties = new CorsProperties();
+    properties.setAllowedOrigins(List.of("https://nanumi.com", "  "));
+
+    assertThatThrownBy(properties::valueCheck)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("빈 항목");
+  }
+
+  // @ConfigurationProperties 는 환경 변수가 없어도 예외를 던지지 않고
+  // "${CORS_ALLOWED_ORIGINS}" 라는 글자를 그대로 값으로 넣는다
+  @Test
+  @DisplayName("치환되지 않은 자리표시자가 오면 기동을 막음")
+  void 자리표시자는_기동_거부() {
+    CorsProperties properties = new CorsProperties();
+    properties.setAllowedOrigins(List.of("${CORS_ALLOWED_ORIGINS}"));
+
+    assertThatThrownBy(properties::valueCheck)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("치환되지 않은");
+  }
+
+  @Test
+  @DisplayName("정상 출처는 통과함")
+  void 정상_출처는_통과() {
+    CorsProperties properties = new CorsProperties();
+    properties.setAllowedOrigins(List.of("https://nanumi-neon.vercel.app"));
+
+    assertThatCode(properties::valueCheck).doesNotThrowAnyException();
   }
 }
