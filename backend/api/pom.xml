@@ -28,6 +28,20 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+
+		<!-- Spring Boot 4.0.7 이 관리하는 버전(1.18.46)을 덮어씀
+		     그 버전은 JDK 24 이상에서 깨짐. Lombok 의 애너테이션 프로세서가
+		     sun.misc.Unsafe 로 javac 내부(com.sun.tools.javac.*)를 들여다보는데
+		     그 구조가 바뀌어서 컴파일이 이렇게 죽는다:
+		       java.lang.ExceptionInInitializerError: com.sun.tools.javac.tree.EndPosTable
+
+		     코드는 release 21 로 컴파일되지만 "컴파일러를 돌리는 JVM" 은 각자 환경을 따른다.
+		     IntelliJ 는 프로젝트 SDK(여기서는 27)로 분석하므로, 버전을 올리지 않으면
+		     Lombok 이 만드는 getter/builder 를 못 찾아 IDE 가 전부 빨간줄로 표시한다.
+		     터미널에서 JAVA_HOME 을 21 로 맞춰도 IDE 는 별개라서 따로 겪게 됨
+
+		     1.18.48 은 JDK 21 과 27 양쪽에서 동작하는 것을 확인했음 -->
+		<lombok.version>1.18.48</lombok.version>
 	</properties>
 
 	<dependencies>
