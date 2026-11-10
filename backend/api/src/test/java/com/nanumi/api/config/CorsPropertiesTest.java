@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -102,5 +103,30 @@ class CorsPropertiesTest {
     properties.setAllowedOrigins(List.of("https://nanumi-neon.vercel.app"));
 
     assertThatCode(properties::valueCheck).doesNotThrowAnyException();
+  }
+
+  // @ConfigurationProperties 는 설정 키가 아예 없으면 목록 자체를 null 로 남겨 둔다.
+  // 빈 목록만 보고 있으면 이 경우가 그대로 통과해서, 쓰는 자리에서 NPE 로 터짐
+  @Test
+  @DisplayName("허용 출처가 null 이면 기동을 막음")
+  void null_목록은_기동_거부() {
+    CorsProperties properties = new CorsProperties();
+    properties.setAllowedOrigins(null);
+
+    assertThatThrownBy(properties::valueCheck)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("CORS_ALLOWED_ORIGINS");
+  }
+
+  // 목록 안의 null 임. YAML 에 "- " 만 적으면 이렇게 들어옴
+  @Test
+  @DisplayName("목록 안에 null 항목이 섞여 있으면 기동을 막음")
+  void null_항목은_기동_거부() {
+    CorsProperties properties = new CorsProperties();
+    properties.setAllowedOrigins(Arrays.asList("https://nanumi.com", null));
+
+    assertThatThrownBy(properties::valueCheck)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("빈 항목");
   }
 }

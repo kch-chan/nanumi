@@ -54,7 +54,10 @@ public class ClientIpResolver {
       return request.getRemoteAddr();
     }
 
-    String[] hops = header.split(",");
+    // 한계를 -1 로 둬야 함. 기본 split 은 빈 조각만 남으면 길이 0 짜리 배열을 주므로
+    // "X-Forwarded-For: ," 를 보내면 아래에서 index 가 -1 이 되어 hops[-1] 로 터졌음
+    // (헤더는 요청하는 쪽이 적는 값이라 누구나 500 을 만들 수 있었음)
+    String[] hops = header.split(",", -1);
 
     // 뒤에서 trustedProxyCount 번째가 우리 앞 프록시가 적어 준 값임
     // 프록시가 덧붙이지 않고 헤더를 덮어쓰는 방식이면 항목이 하나뿐이라 결과가 같음

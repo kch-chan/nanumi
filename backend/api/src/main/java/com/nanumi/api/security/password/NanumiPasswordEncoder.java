@@ -207,9 +207,12 @@ public class NanumiPasswordEncoder implements PasswordEncoder { // 스프링 시
 
   // 저장된 해시를 조각내서 읽음. 형식이 어긋나면 null 을 돌려줌
   private ParsedHash parse(String encodedPassword) {
-    String[] parts = encodedPassword.split("\\" + SEPARATOR);
+    String[] parts = encodedPassword.split("\\" + SEPARATOR, -1);
 
     // "$nanumi$1$100000$salt$hash" 를 나누면 맨 앞이 빈 문자열이라 6조각이 나옴
+    // 한계를 -1 로 둔 이유: 기본 split 은 꼬리의 빈 조각을 버려서 "...$salt$" 가 5조각이 된다.
+    // 그러면 아래 hash 길이 검사가 아예 돌지 않고 조각 수 검사에 먼저 걸린다.
+    // 결과는 같지만 어느 규칙에 걸렸는지가 흐려지므로 빈 조각을 남겨서 각 검사가 제 몫을 하게 둠
     if (parts.length != 6 || !parts[0].isEmpty() || !PREFIX.equals(parts[1])) {
       return null;
     }

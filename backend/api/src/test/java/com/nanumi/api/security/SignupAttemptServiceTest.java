@@ -104,4 +104,17 @@ class SignupAttemptServiceTest {
 
     assertThatCode(() -> service.checkBlocked("10.0.0.2")).doesNotThrowAnyException();
   }
+
+  // IP 를 못 읽는 경로가 생기면 null 이 올 수 있음
+  // 그때 NPE 로 가입 요청이 500 이 되지 않고, 빈 키로 세기만 해야 함
+  @Test
+  @DisplayName("IP 가 null 이어도 터지지 않고 같은 키로 셈")
+  void IP_가_null_이어도_셈() {
+    assertThat(service.getRemainingAttempts(null)).isEqualTo(SignupAttemptService.IP_MAX_ATTEMPTS);
+
+    service.recordAttempt(null);
+
+    assertThat(service.getRemainingAttempts(null))
+        .isEqualTo(SignupAttemptService.IP_MAX_ATTEMPTS - 1);
+  }
 }

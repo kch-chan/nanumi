@@ -118,4 +118,16 @@ class SafeTextValidatorTest {
     assertThat(messagesOf("행복\n아파트")).containsExactly("보이지 않는 문자는 사용할 수 없습니다.");
     assertThat(messagesOf("행복\u0000아파트")).containsExactly("보이지 않는 문자는 사용할 수 없습니다.");
   }
+
+  // 보이지 않는 문자는 "이 범위부터 이 범위까지" 로 막는다.
+  // 범위 안쪽과 바로 바깥쪽을 같이 넣어, 경계가 한 칸 밀려도 바로 드러나게 둠
+  @Test
+  @DisplayName("단어 결합 문자(U+2060~U+2064) 범위의 경계를 지킴")
+  void 단어_결합_문자_경계() {
+    // 범위의 처음과 끝은 막아야 함
+    assertThat(messagesOf("행복" + (char) 0x2060 + "아파트")).containsExactly("보이지 않는 문자는 사용할 수 없습니다.");
+    assertThat(messagesOf("행복" + (char) 0x2064 + "아파트")).containsExactly("보이지 않는 문자는 사용할 수 없습니다.");
+    // 한 칸 바깥은 보이지 않는 문자가 아니므로 통과해야 함
+    assertThat(messagesOf("행복" + (char) 0x2065 + "아파트")).isEmpty();
+  }
 }

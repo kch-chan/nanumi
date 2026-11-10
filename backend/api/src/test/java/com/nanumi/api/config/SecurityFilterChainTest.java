@@ -1,5 +1,6 @@
 package com.nanumi.api.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -11,7 +12,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.web.FilterChainProxy;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.access.ExceptionTranslationFilter;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 // 필터 체인을 실제로 태워 보는 테스트임
@@ -28,6 +36,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class SecurityFilterChainTest {
 
   @Autowired private MockMvc mockMvc;
+  @Autowired private FilterChainProxy filterChainProxy;
 
   // 공통 오류 모양은 { status, message } 두 칸임 (docs/api-spec.md 의 "오류 응답")
   @Test
@@ -94,5 +103,37 @@ class SecurityFilterChainTest {
         .andExpect(
             org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
                 .string("Referrer-Policy", "no-referrer"));
+  }
+
+  // 권한 부족(403) 응답도 SecurityConfig 가 손으로 쓴 JSON 이라 DTO 를 고쳐도 따라오지 않음
+  //
+  // 다만 지금 규칙은 permitAll 과 authenticated 뿐이어서, 인증을 통과한 요청이
+  // 권한 때문에 막히는 경로가 아직 없음. 즉 어떤 요청을 보내도 이 처리기는 발화하지 않음.
+  // 그래서 체인에 꽂혀 있는 처리기를 직접 꺼내서 불러 봄.
+  // 역할 기반 규칙(예: 관리자 전용 경로)이 생기는 날, 응답 모양이 이미 맞아 있어야 함
+  @Test
+  @DisplayName("권한 부족 처리기도 같은 공통 오류 모양으로 씀")
+  void 권한_부족_처리기() throws Exception {
+    AccessDeniedHandler handler = accessDeniedHandlerOf(filterChainProxy);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    handler.handle(new MockHttpServletRequest(), response, new AccessDeniedException("권한 없음"));
+
+    assertThat(response.getStatus()).isEqualTo(403);
+    assertThat(response.getContentType()).startsWith("application/json");
+    assertThat(response.getContentAsString())
+        .isEqualTo("{\"status\":403,\"message\":\"접근 권한이 없습니다.\"}");
+  }
+
+  // 체인 안에서 403 을 담당하는 필터를 찾아 그 처리기를 꺼냄
+  private AccessDeniedHandler accessDeniedHandlerOf(FilterChainProxy proxy) {
+    return proxy.getFilterChains().stream()
+        .flatMap(chain -> chain.getFilters().stream())
+        .filter(ExceptionTranslationFilter.class::isInstance)
+        .map(
+            filter ->
+                (AccessDeniedHandler) ReflectionTestUtils.getField(filter, "accessDeniedHandler"))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("체인에 ExceptionTranslationFilter 가 없음"));
   }
 }

@@ -111,6 +111,23 @@ class ClientIpResolverTest {
 
       assertThat(ip).isEqualTo(PROXY_IP);
     }
+
+    // 헤더는 요청하는 쪽이 적는 값이라, 이상하게 적어 보내도 500 이 되면 안 됨
+    // 쉼표만 보내면 예전에는 조각이 0 개가 되어 hops[-1] 로 터졌음
+    @Test
+    @DisplayName("쉼표만 보내도 터지지 않고 연결 주소로 돌아감")
+    void 쉼표만_보냄() {
+      assertThat(resolverWith(1).resolve(requestFrom(PROXY_IP, ","))).isEqualTo(PROXY_IP);
+      assertThat(resolverWith(1).resolve(requestFrom(PROXY_IP, ",,"))).isEqualTo(PROXY_IP);
+    }
+
+    // 우리 앞 프록시가 적어야 할 자리가 비어 있음. 앞쪽은 지어낼 수 있는 자리라 쓰면 안 됨
+    @Test
+    @DisplayName("골라낸 자리가 비어 있으면 연결 주소로 돌아감")
+    void 고른_자리가_빔() {
+      assertThat(resolverWith(1).resolve(requestFrom(PROXY_IP, REAL_IP + ", ")))
+          .isEqualTo(PROXY_IP);
+    }
   }
 
   @Nested
@@ -176,6 +193,15 @@ class ClientIpResolverTest {
     @DisplayName("none 으로 두면 경고할 것이 없음")
     void none_이면_무관() {
       ClientIpResolver resolver = resolverWith(1, ForwardHeadersStrategy.NONE);
+
+      assertThatCode(resolver::warnOnConflictingSetting).doesNotThrowAnyException();
+    }
+
+    // 설정을 아예 안 적으면 ServerProperties 가 null 로 둠. 그때도 경고 없이 지나가야 함
+    @Test
+    @DisplayName("설정을 안 적으면(null) 경고할 것이 없음")
+    void 설정이_없으면_무관() {
+      ClientIpResolver resolver = resolverWith(1, null);
 
       assertThatCode(resolver::warnOnConflictingSetting).doesNotThrowAnyException();
     }

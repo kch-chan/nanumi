@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -37,6 +39,7 @@ import com.nanumi.api.security.SignupAttemptService;
 import com.nanumi.api.security.password.NanumiPasswordEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -49,6 +52,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -499,6 +503,21 @@ class AuthServiceTest {
 
       assertThat(account.getPassword()).isEqualTo("$nanumi$1$210000$new$hash");
     }
+
+    // @ValidEmail 이 앞에서 막으므로 보통은 여기까지 오지 않음
+    // 다만 검증을 거치지 않는 호출 자리가 생기면 null 이 그대로 내려오는데,
+    // 그때 NPE 로 500 이 나가면 "이메일이 비었다" 는 사실이 응답으로 드러남
+    @Test
+    @DisplayName("이메일이 빠진 요청이 와도 터지지 않고 같은 오류를 냄")
+    void 이메일이_null() {
+      initDummyHash();
+      when(accountRepository.findByEmail(null)).thenReturn(Optional.empty());
+
+      assertThatThrownBy(() -> authService.login(new LoginRequest(null, RAW_PASSWORD), CLIENT_IP))
+          .isInstanceOf(CustomException.class)
+          .extracting("errorCode")
+          .isEqualTo(ErrorCode.INVALID_CREDENTIALS);
+    }
   }
 
   @Nested
@@ -685,6 +704,35 @@ class AuthServiceTest {
       verify(refreshTokenRepository).delete(alive.get(1));
       verify(refreshTokenRepository, never()).delete(alive.get(2));
     }
+
+    // 기한이 지난 행은 아무 역할도 못 하는데 계정당 기기 수에는 들어감
+    // 치우지 않으면 "기기 5대" 가 실제로는 "기기 2대 + 죽은 행 3개" 가 되어
+    // 쓰던 기기가 멀쩡한데도 밀려나기 시작함
+    @Test
+    @DisplayName("기한이 지난 행은 치우고, 기기 수에서도 빼고 셈")
+    void 만료된_행은_치움() throws Exception {
+      Account account = accountOf(userWithId(1));
+      RefreshToken used = storedToken(account, "쓰던-토큰", LocalDateTime.now().plusDays(1));
+
+      RefreshToken dead = storedToken(account, "기한-지남", LocalDateTime.now().minusDays(1));
+      RefreshToken aliveOne = storedToken(account, "살아-있음", LocalDateTime.now().plusDays(1));
+
+      when(jwtTokenProvider.resolveUserId("쓰던-토큰", TokenType.REFRESH)).thenReturn(Optional.of(1));
+      when(accountRepository.findByUser_Id(1)).thenReturn(Optional.of(account));
+      when(refreshTokenRepository.findByTokenHash(sha256Hex("쓰던-토큰")))
+          .thenReturn(Optional.of(used));
+      when(refreshTokenRepository.findByAccount_IdOrderByCreatedAtAsc(account.getId()))
+          .thenReturn(List.of(dead, aliveOne));
+      when(jwtTokenProvider.createAccessToken(1)).thenReturn("새-액세스");
+      when(jwtTokenProvider.createRefreshToken(1)).thenReturn("새-리프레시");
+      when(jwtTokenProvider.getRefreshTokenExpiration()).thenReturn(1_209_600_000L);
+
+      authService.refresh(new RefreshRequest("쓰던-토큰"));
+
+      verify(refreshTokenRepository).delete(dead);
+      // 살아 있는 행은 1개뿐이라 상한(5)에 걸릴 것이 없음
+      verify(refreshTokenRepository, never()).delete(aliveOne);
+    }
   }
 
   @Nested
@@ -781,6 +829,111 @@ class AuthServiceTest {
           .isInstanceOf(CustomException.class)
           .extracting("errorCode")
           .isEqualTo(ErrorCode.WITHDRAWN_USER);
+    }
+
+    // userId 는 토큰에서 꺼낸 값이라, 계정이 지워진 뒤에도 유효한 토큰이 남아 있을 수 있음
+    @Test
+    @DisplayName("계정을 못 찾으면 로그아웃도 404 를 던짐")
+    void 로그아웃_계정_없음() {
+      when(accountRepository.findByUser_Id(99)).thenReturn(Optional.empty());
+
+      assertThatThrownBy(() -> authService.logout(99, null))
+          .isInstanceOf(CustomException.class)
+          .extracting("errorCode")
+          .isEqualTo(ErrorCode.USER_NOT_FOUND);
+
+      verify(refreshTokenRepository, never()).deleteByAccount_Id(anyInt());
+    }
+
+    // 프런트가 저장된 토큰이 없을 때 빈 문자열을 보낼 수 있음
+    // 그걸 "그 기기만 끊기" 로 받으면, 빈 값의 해시를 찾다가 아무것도 안 끊고 끝남
+    @Test
+    @DisplayName("토큰 자리를 빈칸으로 보내도 모든 기기를 끊음")
+    void 로그아웃_빈_토큰() {
+      Account account = accountOf(userWithId(1));
+      when(accountRepository.findByUser_Id(1)).thenReturn(Optional.of(account));
+
+      authService.logout(1, "   ");
+
+      verify(refreshTokenRepository).deleteByAccount_Id(account.getId());
+      verify(refreshTokenRepository, never()).delete(any(RefreshToken.class));
+    }
+
+    // 남의 토큰을 적어 보내서 그 사람을 로그아웃시키는 것을 막음
+    @Test
+    @DisplayName("다른 계정의 토큰을 보내면 아무것도 지우지 않음")
+    void 로그아웃_남의_토큰() throws Exception {
+      Account mine = accountOf(userWithId(1));
+      Account others = accountOf(userWithId(2));
+      ReflectionTestUtils.setField(others, "id", 8);
+      RefreshToken othersToken = storedToken(others, "남의-토큰", LocalDateTime.now().plusDays(1));
+
+      when(accountRepository.findByUser_Id(1)).thenReturn(Optional.of(mine));
+      when(refreshTokenRepository.findByTokenHash(sha256Hex("남의-토큰")))
+          .thenReturn(Optional.of(othersToken));
+
+      authService.logout(1, "남의-토큰");
+
+      verify(refreshTokenRepository, never()).delete(any(RefreshToken.class));
+      verify(refreshTokenRepository, never()).deleteByAccount_Id(anyInt());
+    }
+
+    @Test
+    @DisplayName("계정을 못 찾으면 탈퇴도 404 를 던짐")
+    void 탈퇴_계정_없음() {
+      when(accountRepository.findByUser_Id(99)).thenReturn(Optional.empty());
+
+      assertThatThrownBy(
+              () -> authService.withdraw(99, new WithdrawalRequest(RAW_PASSWORD, null), CLIENT_IP))
+          .isInstanceOf(CustomException.class)
+          .extracting("errorCode")
+          .isEqualTo(ErrorCode.USER_NOT_FOUND);
+
+      // 계정이 없으면 비밀번호를 맞춰 볼 것도 없음
+      verify(passwordEncoder, never()).matches(anyString(), anyString());
+    }
+
+    // 탈퇴 사유는 선택 입력임. 안 적으면 빈 문자열이 아니라 null 로 담겨야 함
+    // 빈 문자열로 담으면 "사유를 적었는데 내용이 없음" 과 구분이 안 됨
+    @Test
+    @DisplayName("탈퇴 사유를 안 보내면 null 로 담음")
+    void 탈퇴_사유_없음() {
+      User user = userWithId(1);
+      when(accountRepository.findByUser_Id(1)).thenReturn(Optional.of(accountOf(user)));
+      when(passwordEncoder.matches(RAW_PASSWORD, STORED_HASH)).thenReturn(true);
+
+      authService.withdraw(1, new WithdrawalRequest(RAW_PASSWORD, null), CLIENT_IP);
+
+      assertThat(user.isWithdrawn()).isTrue();
+      assertThat(user.getWithdrawalReason()).isNull();
+    }
+  }
+
+  // 토큰 해시는 SHA-256 으로 만드는데, 그 알고리즘은 JDK 에 항상 들어 있어서
+  // 실제로는 catch 로 갈 수 없음. 그래도 거기서 예외를 삼키지 않는지는 확인해 둬야 함
+  //
+  // 삼키고 null 을 돌려주면 담아 둔 해시가 null 이 되어, 그 뒤로는 어떤 토큰도 맞지 않게 됨.
+  // JDK 가 알고리즘을 못 내주는 상황을 흉내 내려고 정적 메서드를 잠시 바꿔 끼움
+  @Nested
+  @DisplayName("JDK 가 SHA-256 을 못 내줄 때")
+  class 해시_알고리즘_없음 {
+
+    @Test
+    @DisplayName("토큰 해시를 못 만들면 삼키지 않고 요청을 끊음")
+    void 해시_실패는_그대로_올림() {
+      Account account = accountOf(userWithId(1));
+      when(accountRepository.findByUser_Id(1)).thenReturn(Optional.of(account));
+
+      try (MockedStatic<MessageDigest> digest = mockStatic(MessageDigest.class)) {
+        digest
+            .when(() -> MessageDigest.getInstance(anyString()))
+            .thenThrow(new NoSuchAlgorithmException("SHA-256 없음"));
+
+        assertThatThrownBy(() -> authService.logout(1, "폰-토큰"))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("SHA-256 을 쓰지 못함")
+            .hasCauseInstanceOf(NoSuchAlgorithmException.class);
+      }
     }
   }
 }

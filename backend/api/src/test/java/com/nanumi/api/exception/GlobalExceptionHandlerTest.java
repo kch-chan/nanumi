@@ -157,4 +157,18 @@ class GlobalExceptionHandlerTest {
                 new ServletWebRequest(new MockHttpServletRequest()));
     return response.getBody();
   }
+
+  // 제약 이름을 원인 예외의 메시지에서 읽는데, 그 메시지가 null 일 수 있음
+  // (드라이버가 메시지 없이 던지거나, 중간에 감싼 예외만 남은 경우)
+  // 그때 NPE 가 나면 409 로 알려 줄 수 있었던 상황이 500 으로 바뀜
+  @Test
+  @DisplayName("원인 예외에 메시지가 없어도 중복 오류로 내려감")
+  void 원인_메시지가_없음() {
+    ResponseEntity<ErrorResponse> response =
+        handler.handleDataIntegrityViolation(
+            new DataIntegrityViolationException("무결성 위반", new RuntimeException()));
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(response.getBody().message()).isEqualTo(ErrorCode.DUPLICATE_RESOURCE.getMessage());
+  }
 }

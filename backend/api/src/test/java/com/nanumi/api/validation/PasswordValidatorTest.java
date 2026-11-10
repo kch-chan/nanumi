@@ -97,4 +97,19 @@ class PasswordValidatorTest {
     assertThat(messagesOf("Ab3! efgh")).containsExactly("비밀번호에는 공백을 포함할 수 없습니다.");
     assertThat(messagesOf("  Ab3!efgh")).containsExactly("비밀번호에는 공백을 포함할 수 없습니다.");
   }
+
+  // 아래 둘은 "구성이 부족하면 막는다" 를 종류별로 쪼갠 것임
+  // 검사가 영문 -> 숫자 -> 특수문자 순서로 단축 평가(short-circuit)되므로,
+  // 하나만 빠진 입력을 각각 넣어 봐야 세 검사 모두가 실제로 도는 것이 확인됨
+  @Test
+  @DisplayName("영문이 하나도 없으면 알려 줌")
+  void 영문이_없으면_알려_줌() {
+    assertThat(messagesOf("12345678!")).containsExactly(COMPOSITION_MESSAGE);
+  }
+
+  @Test
+  @DisplayName("특수문자가 하나도 없으면 알려 줌")
+  void 특수문자가_없으면_알려_줌() {
+    assertThat(messagesOf("Abcdefg1")).containsExactly(COMPOSITION_MESSAGE);
+  }
 }

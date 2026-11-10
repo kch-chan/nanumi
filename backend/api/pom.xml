@@ -290,28 +290,49 @@
 								<rule>
 									<element>BUNDLE</element>
 									<limits>
-										<!-- 남은 미커버 6줄은 전부 도달 불가임
-										     (JDK 에 항상 있는 알고리즘의 catch 2곳,
-										      Jackson 이 호출 전에 걸러 내는 null 분기,
-										      권한 규칙이 없어 발화할 수 없는 accessDeniedHandler) -->
+										<!-- 다섯 지표 전부 100% 임. 예전에 "도달 불가" 라고 적어 두고 기준을 낮춰 둔
+										     자리들은 모두 덮었음. 어떻게 덮었는지는 각 테스트에 주석으로 적어 두었음
+
+										     - JDK 에 항상 있는 알고리즘의 catch 2곳
+										       (AuthService.hashRefreshToken, NanumiPasswordEncoder.pbkdf2)
+										       -> Mockito mockStatic 으로 MessageDigest / SecretKeyFactory 의 getInstance 가
+										          NoSuchAlgorithmException 을 던지게 잠시 바꿔 끼움.
+										          "catch 가 예외를 삼키지 않는다" 는 것 자체가 확인할 값어치가 있음
+										     - Jackson 이 호출 전에 걸러 내는 null 분기
+										       -> JsonParser 를 가짜로 만들어 deserialize 를 직접 부름
+										     - 권한 규칙이 없어 발화할 수 없는 accessDeniedHandler
+										       -> 체인에 꽂혀 있는 처리기를 꺼내서 직접 호출함
+										     - AttemptCounter 의 lastFailureAt null 검사
+										       -> 실제로 올 수 없는 상태였음. 테스트를 억지로 쓰는 대신
+										          생성자에서 값을 채워 그 상태 자체를 없앴음
+										     - ClientIpResolver 의 "고른 자리가 빔" 분기
+										       -> split 한계를 -1 로 바꾸니 도달 가능해졌음
+										          (겸사겸사 "X-Forwarded-For: ," 하나로 500 이 나던 것도 고쳐짐)
+
+										     100% 로 두는 뜻: 덮이지 않은 줄이 하나라도 생기면 빌드가 멈춤.
+										     덮기 어려운 코드가 새로 들어올 때 기준을 내리지 말 것. 순서는
+										     (1) 위처럼 덮는 방법을 찾기
+										     (2) 정말 도달 불가라면 그 상태가 생기지 않게 코드를 고치기
+										     (3) 그래도 남으면 위 <excludes> 에 사유를 적어 넣기 -->
 										<limit>
 											<counter>LINE</counter>
 											<value>COVEREDRATIO</value>
-											<minimum>0.99</minimum>
+											<minimum>1.00</minimum>
 										</limit>
 										<limit>
 											<counter>INSTRUCTION</counter>
 											<value>COVEREDRATIO</value>
-											<minimum>0.98</minimum>
+											<minimum>1.00</minimum>
 										</limit>
-										<!-- BRANCH 를 99 로 두지 않은 이유:
-										     분기에는 위의 도달 불가 코드와 방어적 null 검사가 섞여 있어
-										     99% 를 맞추려면 의미 없는 테스트를 쓰거나 클래스를 빼야 함.
-										     지금 달성치에 맞춰 두고 실제로 올라갈 때 같이 올림 -->
 										<limit>
 											<counter>BRANCH</counter>
 											<value>COVEREDRATIO</value>
-											<minimum>0.92</minimum>
+											<minimum>1.00</minimum>
+										</limit>
+										<limit>
+											<counter>METHOD</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>1.00</minimum>
 										</limit>
 									</limits>
 								</rule>
@@ -319,6 +340,40 @@
 						</configuration>
 					</execution>
 				</executions>
+			</plugin>
+
+			<!-- mockito-core jar 의 실제 경로를 ${org.mockito:mockito-core:jar} 로 쓸 수 있게 함.
+			     바로 아래 surefire 설정에서 그 경로를 자바 에이전트로 넘김 -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>jar-paths-as-properties</id>
+						<phase>initialize</phase>
+						<goals>
+							<goal>properties</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!-- Mockito 를 자바 에이전트로 먼저 붙여 둠
+
+			     왜 필요한가: 일부 테스트가 mockStatic 으로 JDK 의 정적 메서드를 잠시 바꿔 끼움
+			     (MessageDigest.getInstance 가 예외를 던지는 상황 - 그 catch 가 예외를 삼키지 않는지 확인).
+			     에이전트를 명시하지 않으면 Mockito 가 실행 중에 스스로 붙는데(self-attach),
+			     JDK 는 그 방식을 이미 경고로 알리고 있고 앞으로 막을 예정임.
+			     그날 "테스트가 전부 깨지는" 것을 피하려고 지금부터 명시해 둠
+
+			     @{argLine} 을 반드시 남겨 둬야 함. JaCoCo 가 커버리지 에이전트를 그 자리에 넣음.
+			     지우면 커버리지가 0% 로 측정되고 check 가 빌드를 멈춤 -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
+				</configuration>
 			</plugin>
 
 			<!-- 커버리지 수치를 빌드 로그에 찍음
@@ -361,12 +416,13 @@ if (!csv.exists()) {
   return
 }
 
-long im = 0, ic = 0, bm = 0, bc = 0, lm = 0, lc = 0
+long im = 0, ic = 0, bm = 0, bc = 0, lm = 0, lc = 0, mm = 0, mc = 0
 csv.readLines().drop(1).each { line ->
   def c = line.split(",")
   im += c[3] as long; ic += c[4] as long
   bm += c[5] as long; bc += c[6] as long
   lm += c[7] as long; lc += c[8] as long
+  mm += c[11] as long; mc += c[12] as long
 }
 
 def pct = { long covered, long missed ->
@@ -376,10 +432,11 @@ def pct = { long covered, long missed ->
 
 // 라벨을 ASCII 로 둠. Windows 콘솔(cp949)에서 돌리면 한글이 깨져 나온다
 log.info(String.format(
-    "Coverage  Line %.2f%% (%d/%d)   Branch %.2f%% (%d/%d)   Instruction %.2f%% (%d/%d)",
+    "Coverage  Line %.2f%% (%d/%d)   Branch %.2f%% (%d/%d)   Instruction %.2f%% (%d/%d)   Method %.2f%% (%d/%d)",
     pct(lc, lm), lc, lc + lm,
     pct(bc, bm), bc, bc + bm,
-    pct(ic, im), ic, ic + im))
+    pct(ic, im), ic, ic + im,
+    pct(mc, mm), mc, mc + mm))
 								]]></script>
 							</scripts>
 						</configuration>

@@ -2,11 +2,16 @@ package com.nanumi.api.security.password;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mockStatic;
 
+import java.security.NoSuchAlgorithmException;
+import javax.crypto.SecretKeyFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 // 스프링을 띄우지 않고 객체만 만들어서 확인함. DB 도 필요 없음
@@ -232,6 +237,66 @@ class NanumiPasswordEncoderTest {
     @DisplayName("기본값(10만)은 칸에 정확히 들어감")
     void 기본값은_통과() {
       assertThat(encoderWith(100_000).encode("Ab3!efgh")).hasSize(83);
+    }
+  }
+
+  // 버전·반복 횟수를 해시에 같이 적어 두는 이유가 이것임
+  // 저장 형식을 바꿀 날이 오면, 로그인하는 사람부터 차례로 새 형식으로 옮겨야 함
+  @Nested
+  @DisplayName("버전이 다른 해시")
+  class 버전_불일치 {
+
+    @Test
+    @DisplayName("버전이 지금과 다르면 반복 횟수와 무관하게 갈아탐")
+    void 버전이_다르면_갈아탐() {
+      // 반복 횟수는 설정과 같게 두어, 갈아타는 판단이 버전만으로 내려졌음을 분명히 함
+      assertThat(encoder.upgradeEncoding("$nanumi$2$1000$c2FsdA$aGFzaA")).isTrue();
+    }
+  }
+
+  // 아래 둘은 parse() 가 조각을 하나씩 제대로 검사하는지 보는 것임
+  // 이 검사가 느슨하면 형식이 깨진 값으로 PBKDF2 를 돌리게 되고, 거기서 터지면 로그인이 500 이 됨
+  @Nested
+  @DisplayName("조각 모양이 어긋난 해시")
+  class 조각_모양 {
+
+    // 맨 앞은 반드시 빈 문자열이어야 함($ 로 시작하므로)
+    @Test
+    @DisplayName("$ 로 시작하지 않으면 실패로 봄")
+    void 앞에_군더더기() {
+      assertThat(encoder.matches("Ab3!efgh", "x$nanumi$1$1000$c2FsdA$aGFzaA")).isFalse();
+      assertThat(encoder.upgradeEncoding("x$nanumi$1$1000$c2FsdA$aGFzaA")).isFalse();
+    }
+
+    @Test
+    @DisplayName("hash 자리가 비어 있으면 실패로 봄")
+    void 빈_hash() {
+      assertThat(encoder.matches("Ab3!efgh", "$nanumi$1$1000$c2FsdA$")).isFalse();
+    }
+  }
+
+  // PBKDF2WithHmacSHA256 은 JDK 에 항상 들어 있어서 실제로는 여기로 올 수 없음
+  // 그래도 catch 가 예외를 삼키지 않고 다시 던지는지는 확인해 둬야 함.
+  // 삼키면 null 해시가 그대로 DB 로 내려가고, 그 계정은 다시 로그인할 수 없게 됨
+  //
+  // JDK 가 알고리즘을 못 내주는 상황을 흉내 내려고 정적 메서드를 잠시 바꿔 끼움
+  @Nested
+  @DisplayName("JDK 가 알고리즘을 못 내줄 때")
+  class 알고리즘_없음 {
+
+    @Test
+    @DisplayName("해싱이 실패하면 삼키지 않고 기동·요청을 끊음")
+    void 해싱_실패는_그대로_올림() {
+      try (MockedStatic<SecretKeyFactory> factory = mockStatic(SecretKeyFactory.class)) {
+        factory
+            .when(() -> SecretKeyFactory.getInstance(anyString()))
+            .thenThrow(new NoSuchAlgorithmException("PBKDF2WithHmacSHA256 없음"));
+
+        assertThatThrownBy(() -> encoder.encode("Ab3!efgh"))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("비밀번호 해시를 만들지 못함")
+            .hasCauseInstanceOf(NoSuchAlgorithmException.class);
+      }
     }
   }
 }

@@ -102,6 +102,7 @@ class JwtTokenProviderTest {
     assertThat(provider.resolveUserId(token + "x", TokenType.ACCESS)).isEmpty();
     assertThat(provider.resolveUserId("전혀 토큰이 아님", TokenType.ACCESS)).isEmpty();
     assertThat(provider.resolveUserId(null, TokenType.ACCESS)).isEmpty();
+    assertThat(provider.resolveUserId("   ", TokenType.ACCESS)).isEmpty();
   }
 
   @Test
@@ -181,6 +182,86 @@ class JwtTokenProviderTest {
 
       // 같은 키를 쓴 다른 인스턴스가 읽어낼 수 있으면 임시 키가 아니라는 뜻임
       assertThat(providerWith(900_000L).resolveUserId(token, TokenType.ACCESS)).contains(5);
+    }
+
+    // 경로를 적어 뒀는데 파일이 없는 상태임. 저장소를 새로 받으면 이게 기본값이다
+    @Test
+    @DisplayName("경로만 적어 두고 파일이 없으면 만들어서 씀")
+    void 경로가_가리키는_파일이_없으면_만듦() throws Exception {
+      JwtConfig config = new JwtConfig();
+      config.setGenerateKeyIfMissing(true);
+      config.setPrivateKeyPath("file:없는-폴더/private_key.pem");
+      config.setPublicKeyPath("file:없는-폴더/public_key.pem");
+      config.setAccessTokenExpiration(900_000L);
+      config.setRefreshTokenExpiration(1_209_600_000L);
+
+      JwtTokenProvider provider = initialized(config);
+
+      assertThat(provider.resolveUserId(provider.createAccessToken(13), TokenType.ACCESS))
+          .contains(13);
+    }
+
+    // "jwt.private-key-path:" 처럼 값 없이 적으면 빈 문자열이 들어옴
+    @Test
+    @DisplayName("경로가 빈칸이면 만들어서 씀")
+    void 경로가_빈칸이면_만듦() throws Exception {
+      JwtConfig config = new JwtConfig();
+      config.setGenerateKeyIfMissing(true);
+      config.setPrivateKeyPath("   ");
+      config.setPublicKeyPath("   ");
+      config.setAccessTokenExpiration(900_000L);
+      config.setRefreshTokenExpiration(1_209_600_000L);
+
+      JwtTokenProvider provider = initialized(config);
+
+      assertThat(provider.resolveUserId(provider.createAccessToken(14), TokenType.ACCESS))
+          .contains(14);
+    }
+
+    // 키 파일이 있으면 임시 생성으로 가지 않고 그 파일을 읽어야 함
+    // 안 그러면 재시작마다 키가 바뀌어 발급된 토큰이 전부 무효가 됨
+    @Test
+    @DisplayName("경로에 파일이 있으면 임시 생성하지 않고 그 파일을 읽음")
+    void 파일이_있으면_그_파일을_씀(@TempDir Path dir) throws Exception {
+      Path priv = dir.resolve("private_key.pem");
+      Path pub = dir.resolve("public_key.pem");
+      Files.writeString(priv, privateKeyPem);
+      Files.writeString(pub, publicKeyPem);
+
+      JwtConfig config = new JwtConfig();
+      config.setGenerateKeyIfMissing(true);
+      config.setPrivateKeyPath("file:" + priv.toAbsolutePath());
+      config.setPublicKeyPath("file:" + pub.toAbsolutePath());
+      config.setAccessTokenExpiration(900_000L);
+      config.setRefreshTokenExpiration(1_209_600_000L);
+
+      String token = initialized(config).createAccessToken(15);
+
+      // 같은 키를 쓴 다른 인스턴스가 읽어내면 임시 키가 아니라는 뜻임
+      assertThat(providerWith(900_000L).resolveUserId(token, TokenType.ACCESS)).contains(15);
+    }
+
+    // PEM 본문 자리를 값 없이 적으면 빈 문자열이 들어옴. 그때는 경로를 봐야 함
+    @Test
+    @DisplayName("PEM 본문이 빈칸이면 경로에서 읽음")
+    void 본문이_빈칸이면_경로를_봄(@TempDir Path dir) throws Exception {
+      Path priv = dir.resolve("private_key.pem");
+      Path pub = dir.resolve("public_key.pem");
+      Files.writeString(priv, privateKeyPem);
+      Files.writeString(pub, publicKeyPem);
+
+      JwtConfig config = new JwtConfig();
+      config.setPrivateKey("   ");
+      config.setPublicKey("   ");
+      config.setPrivateKeyPath("file:" + priv.toAbsolutePath());
+      config.setPublicKeyPath("file:" + pub.toAbsolutePath());
+      config.setAccessTokenExpiration(900_000L);
+      config.setRefreshTokenExpiration(1_209_600_000L);
+
+      JwtTokenProvider provider = initialized(config);
+
+      assertThat(provider.resolveUserId(provider.createAccessToken(16), TokenType.ACCESS))
+          .contains(16);
     }
   }
 }

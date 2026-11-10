@@ -51,7 +51,7 @@ final class AttemptCounter {
     attempts.compute(
         key,
         (ignored, current) -> {
-          Attempt attempt = (current == null || isStale(current, now)) ? new Attempt() : current;
+          Attempt attempt = (current == null || isStale(current, now)) ? new Attempt(now) : current;
           attempt.failures++;
           attempt.lastFailureAt = now;
           if (attempt.failures >= maxAttempts) {
@@ -77,7 +77,9 @@ final class AttemptCounter {
     if (attempt.blockedUntil != null) {
       return !now.isBefore(attempt.blockedUntil);
     }
-    return attempt.lastFailureAt == null || !now.isBefore(attempt.lastFailureAt.plus(attemptTtl));
+    // lastFailureAt 은 null 일 수 없음. 기록은 recordFailure 에서만 생기고
+    // Attempt 생성자가 그 시각을 받아서 채움 (아래 Attempt 참고)
+    return !now.isBefore(attempt.lastFailureAt.plus(attemptTtl));
   }
 
   // 접근 순서로 정렬되는 지도라서, 상한을 넘으면 가장 오래 안 쓴 항목이 먼저 밀려남
@@ -94,9 +96,19 @@ final class AttemptCounter {
         });
   }
 
+  // 생성 시각을 받아서 lastFailureAt 을 채움
+  //
+  // 예전에는 기본 생성자로 만들고 lastFailureAt 을 뒤에서 넣었는데,
+  // 그러면 "아직 안 채워진 상태" 가 타입상 가능해져서 isStale 에 null 검사를 둬야 했음.
+  // 실제로는 올 수 없는 상태라 그 분기는 테스트도 못 쓰고 커버리지 구멍으로만 남았으므로,
+  // 처음부터 값이 있게 만들어서 그 상태 자체를 없앴음
   private static final class Attempt {
     private int failures;
     private Instant lastFailureAt;
     private Instant blockedUntil;
+
+    private Attempt(Instant now) {
+      this.lastFailureAt = now;
+    }
   }
 }

@@ -69,4 +69,17 @@ class NanumiPasswordPropertiesTest {
 
     assertThatCode(properties::valueCheck).doesNotThrowAnyException();
   }
+
+  // 설정 키가 아예 없으면 Setter 가 호출되지 않아 빈 문자열이 남지만,
+  // "pepper:" 처럼 값 없이 적으면 null 이 들어온다. 둘 다 막아야 함
+  @Test
+  @DisplayName("pepper 가 null 이어도 기동을 막음")
+  void pepper_null_이면_기동_실패() {
+    NanumiPasswordProperties properties = new NanumiPasswordProperties();
+    properties.setPepper(null);
+
+    assertThatThrownBy(properties::valueCheck)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("PASSWORD_PEPPER");
+  }
 }
