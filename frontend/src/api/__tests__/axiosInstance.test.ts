@@ -63,7 +63,9 @@ describe('axiosInstance', () => {
   });
 
   it('액세스 토큰이 있으면 Authorization 헤더에 붙인다', async () => {
-    useAuthStore.getState().setAuth({ accessToken: 'access', refreshToken: 'refresh', user });
+    useAuthStore
+      .getState()
+      .setAuth({ accessToken: 'access', refreshToken: 'refresh', user });
     const seen = useAdapter(() => ({ status: 200, data: { ok: true } }));
 
     await axiosInstance.get('/users/me');
@@ -81,11 +83,15 @@ describe('axiosInstance', () => {
 
   // 401 을 받으면 리프레시 토큰으로 새 액세스 토큰을 받아 원래 요청을 한 번 다시 보냄
   it('401 이 나면 토큰을 다시 받아 원래 요청을 한 번 더 보낸다', async () => {
-    useAuthStore.getState().setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
+    useAuthStore
+      .getState()
+      .setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
 
     const post = vi
       .spyOn(axios, 'post')
-      .mockResolvedValue({ data: { accessToken: 'new', refreshToken: 'new-refresh' } });
+      .mockResolvedValue({
+        data: { accessToken: 'new', refreshToken: 'new-refresh' },
+      });
 
     let first = true;
     const seen = useAdapter(() => {
@@ -101,21 +107,68 @@ describe('axiosInstance', () => {
     expect(response.data).toEqual({ ok: true });
     // 개발 환경에서는 baseURL 이 /api 라서 이 값이 상대 경로와 글자까지 같음.
     // 그래서 이 단정만으로는 아래 '절대 주소' 테스트가 잡는 버그를 못 잡음
-    expect(post).toHaveBeenCalledWith(`${axiosInstance.defaults.baseURL}/auth/refresh`, {
-      refreshToken: 'refresh',
-    });
+    expect(post).toHaveBeenCalledWith(
+      `${axiosInstance.defaults.baseURL}/auth/refresh`,
+      {
+        refreshToken: 'refresh',
+      },
+    );
     expect(seen[1].authorization).toBe('Bearer new');
     expect(useAuthStore.getState().accessToken).toBe('new');
     expect(useAuthStore.getState().refreshToken).toBe('new-refresh');
   });
 
+  // 탭이 여러 개일 때의 경합은 Web Locks 로 막음
+  // 두 탭이 같은 리프레시 토큰으로 동시에 재발급하면, 늦게 도착한 쪽이 "없는 토큰" 이 되어
+  // 서버가 재사용 공격으로 보고 그 계정의 모든 기기를 로그아웃시킴
+  it('Web Locks 를 쓰는 브라우저에서는 잠금 안에서 재발급한다', async () => {
+    useAuthStore
+      .getState()
+      .setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
+
+    const request = vi.fn(async (_name: string, run: () => Promise<unknown>) =>
+      run(),
+    );
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { request },
+    });
+
+    vi.spyOn(axios, 'post').mockResolvedValue({
+      data: { accessToken: 'new', refreshToken: 'new-refresh' },
+    });
+
+    let first = true;
+    useAdapter(() => {
+      if (first) {
+        first = false;
+        return { status: 401 };
+      }
+      return { status: 200, data: { ok: true } };
+    });
+
+    const response = await axiosInstance.get('/users/me');
+
+    expect(response.data).toEqual({ ok: true });
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0][0]).toBe('nanumi-token-refresh');
+    expect(useAuthStore.getState().accessToken).toBe('new');
+
+    // jsdom 에는 원래 없는 API 라 다음 테스트를 위해 지움
+    Reflect.deleteProperty(navigator, 'locks');
+  });
+
   // 동시에 여러 요청이 401 을 받아도 리프레시는 한 번만 불러야 함
   it('여러 요청이 동시에 401 이어도 리프레시는 한 번만 부른다', async () => {
-    useAuthStore.getState().setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
+    useAuthStore
+      .getState()
+      .setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
 
     const post = vi
       .spyOn(axios, 'post')
-      .mockResolvedValue({ data: { accessToken: 'new', refreshToken: 'new-refresh' } });
+      .mockResolvedValue({
+        data: { accessToken: 'new', refreshToken: 'new-refresh' },
+      });
 
     const failed = new Set<string>();
     useAdapter((config) => {
@@ -138,9 +191,14 @@ describe('axiosInstance', () => {
 
   // 로그인 자체가 401 인데 또 리프레시를 부르면 끝없이 돌게 됨
   it('로그인·가입·리프레시 경로의 401 은 다시 시도하지 않는다', async () => {
-    useAuthStore.getState().setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
+    useAuthStore
+      .getState()
+      .setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
     const post = vi.spyOn(axios, 'post');
-    useAdapter(() => ({ status: 401, data: { message: '이메일 또는 비밀번호가 올바르지 않습니다.' } }));
+    useAdapter(() => ({
+      status: 401,
+      data: { message: '이메일 또는 비밀번호가 올바르지 않습니다.' },
+    }));
 
     await expect(axiosInstance.post('/auth/login', {})).rejects.toThrow();
 
@@ -150,7 +208,9 @@ describe('axiosInstance', () => {
   });
 
   it('리프레시까지 실패하면 로그아웃시키고 로그인 화면으로 보낸다', async () => {
-    useAuthStore.getState().setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
+    useAuthStore
+      .getState()
+      .setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
     vi.spyOn(axios, 'post').mockRejectedValue(new Error('리프레시 실패'));
     useAdapter(() => ({ status: 401 }));
 
@@ -181,11 +241,15 @@ describe('axiosInstance', () => {
 
     const fresh = (await import('../axiosInstance')).default;
     const store = (await import('../../stores/authStore')).useAuthStore;
-    store.getState().setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
+    store
+      .getState()
+      .setAuth({ accessToken: 'old', refreshToken: 'refresh', user });
 
     const post = vi
       .spyOn(axios, 'post')
-      .mockResolvedValue({ data: { accessToken: 'new', refreshToken: 'new-refresh' } });
+      .mockResolvedValue({
+        data: { accessToken: 'new', refreshToken: 'new-refresh' },
+      });
 
     let first = true;
     fresh.defaults.adapter = async (config) => {
@@ -212,9 +276,12 @@ describe('axiosInstance', () => {
 
     await fresh.get('/users/me');
 
-    expect(post).toHaveBeenCalledWith('https://api.example.test/api/auth/refresh', {
-      refreshToken: 'refresh',
-    });
+    expect(post).toHaveBeenCalledWith(
+      'https://api.example.test/api/auth/refresh',
+      {
+        refreshToken: 'refresh',
+      },
+    );
 
     delete fresh.defaults.adapter;
     vi.unstubAllEnvs();
@@ -226,17 +293,24 @@ describe('axiosInstance', () => {
   // 그 계정의 모든 기기가 로그아웃됨. 그래서 부르기 직전에 저장소를 다시 읽어야 함
   it('다른 탭이 토큰을 갈아 끼웠으면 저장소의 새 토큰으로 재발급한다', async () => {
     // 이 탭의 메모리에는 옛 토큰이 들어 있음
-    useAuthStore.getState().setAuth({ accessToken: 'access', refreshToken: '옛-토큰', user });
+    useAuthStore
+      .getState()
+      .setAuth({ accessToken: 'access', refreshToken: '옛-토큰', user });
 
     // 다른 탭이 회전시킨 결과가 저장소에만 반영된 상태를 만듦
     localStorage.setItem(
       AUTH_STORAGE_KEY,
-      JSON.stringify({ state: { refreshToken: '다른-탭이-받은-토큰', user, isLoggedIn: true }, version: 0 }),
+      JSON.stringify({
+        state: { refreshToken: '다른-탭이-받은-토큰', user, isLoggedIn: true },
+        version: 0,
+      }),
     );
 
     const post = vi
       .spyOn(axios, 'post')
-      .mockResolvedValue({ data: { accessToken: 'new', refreshToken: 'new-refresh' } });
+      .mockResolvedValue({
+        data: { accessToken: 'new', refreshToken: 'new-refresh' },
+      });
 
     let first = true;
     useAdapter(() => {
@@ -255,13 +329,20 @@ describe('axiosInstance', () => {
   });
 
   it('401 이 아닌 오류는 그대로 올려 보낸다', async () => {
-    useAuthStore.getState().setAuth({ accessToken: 'access', refreshToken: 'refresh', user });
+    useAuthStore
+      .getState()
+      .setAuth({ accessToken: 'access', refreshToken: 'refresh', user });
     const post = vi.spyOn(axios, 'post');
-    useAdapter(() => ({ status: 409, data: { message: '이미 사용 중인 이메일입니다.' } }));
+    useAdapter(() => ({
+      status: 409,
+      data: { message: '이미 사용 중인 이메일입니다.' },
+    }));
 
-    await expect(axiosInstance.post('/auth/signup2', {})).rejects.toMatchObject({
-      response: { status: 409 },
-    });
+    await expect(axiosInstance.post('/auth/signup2', {})).rejects.toMatchObject(
+      {
+        response: { status: 409 },
+      },
+    );
 
     expect(post).not.toHaveBeenCalled();
     expect(useAuthStore.getState().isLoggedIn).toBe(true);

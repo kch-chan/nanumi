@@ -22,6 +22,37 @@ describe('Modal', () => {
     vi.restoreAllMocks();
   });
 
+  // handleKeyDown 의 focusable.length === 0 분기는 테스트를 두지 않았음
+  //
+  // 닫기(×) 버튼이 조건 없이 항상 그려지므로 "누를 것이 하나도 없는 모달" 은 만들 수 없음.
+  // 억지로 흉내 내면 실제로는 다른 분기를 확인하면서 통과하는 테스트가 되어 더 나쁨.
+  // 닫기 버튼을 선택으로 바꾸게 되면 그때 이 분기도 함께 확인할 것
+
+  // 포커스가 모달 밖에 있는 상태에서 Tab 을 누르면 모달 안으로 데려온다
+  it('포커스가 바깥에 있으면 Tab 으로 모달 안으로 들인다', () => {
+    const outside = document.createElement('button');
+    outside.textContent = '바깥 버튼';
+    document.body.appendChild(outside);
+
+    render(
+      <Modal isOpen onClose={() => {}}>
+        <button type="button">안쪽 버튼</button>
+      </Modal>,
+    );
+
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+
+    fireEvent.keyDown(document, { key: 'Tab' });
+
+    expect(document.activeElement).not.toBe(outside);
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(
+      true,
+    );
+
+    outside.remove();
+  });
+
   it('isOpen 이 false 면 아무것도 그리지 않는다', () => {
     render(
       <Modal isOpen={false} onClose={() => {}}>
@@ -107,7 +138,9 @@ describe('Modal', () => {
         </Modal>,
       );
 
-      expect(screen.getByRole('dialog').getAttribute('aria-labelledby')).toBeNull();
+      expect(
+        screen.getByRole('dialog').getAttribute('aria-labelledby'),
+      ).toBeNull();
     });
 
     // SVG 는 읽히지 않으므로 이게 없으면 그냥 "버튼" 으로만 들림
