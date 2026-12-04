@@ -1,7 +1,7 @@
 package com.nanumi.api.dto.response;
 
-public record LogoutResponse(String message) {
+public record LogoutResponse(String code, String message) {
   public static LogoutResponse of() {
-    return new LogoutResponse("로그아웃이 완료되었습니다.");
+    return new LogoutResponse(SuccessCode.LOGOUT.getCode(), SuccessCode.LOGOUT.getMessage());
   }
 }

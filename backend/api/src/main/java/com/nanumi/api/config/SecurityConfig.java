@@ -133,7 +133,10 @@ public class SecurityConfig {
     response
         .getWriter()
         .write(
-            "{\"status\":%d,\"message\":\"%s\"}"
-                .formatted(errorCode.getStatus().value(), errorCode.getMessage()));
+            // 필터 단계라 ErrorResponse 를 거치지 않고 직접 씀
+            // 칸이 하나라도 어긋나면 이 경로의 응답만 모양이 달라지므로 함께 고쳐야 함
+            "{\"status\":%d,\"code\":\"%s\",\"message\":\"%s\"}"
+                .formatted(
+                    errorCode.getStatus().value(), errorCode.getCode(), errorCode.getMessage()));
   }
 }

@@ -98,7 +98,7 @@ describe('Header', () => {
     it('로그아웃을 누르면 서버에 알리고 로컬 상태를 비운다', async () => {
       const logout = vi
         .spyOn(authApi, 'logout')
-        .mockResolvedValue({ message: '로그아웃되었습니다.' });
+        .mockResolvedValue({ code: 'NMS4001', message: '로그아웃되었습니다.' });
       renderHeader();
 
       fireEvent.click(screen.getByRole('button', { name: '로그아웃' }));

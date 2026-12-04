@@ -60,7 +60,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             .map(FieldError::getDefaultMessage)
             .collect(Collectors.joining(", "));
 
-    Object body = ErrorResponse.of(HttpStatus.BAD_REQUEST.value(), message);
+    // 코드는 VALIDATION_FAILED 로 고정하고 문구만 칸별로 모은 것을 담음
+    // 화면은 code 로 "입력이 틀렸다" 를 알고, 무엇이 틀렸는지는 message 를 그대로 보여 줌
+    Object body = ErrorResponse.of(ErrorCode.VALIDATION_FAILED, message);
     return handleExceptionInternal(e, body, headers, HttpStatus.BAD_REQUEST, request);
   }
 
@@ -84,23 +86,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     Object errorBody =
         (body instanceof ErrorResponse)
             ? body
-            : ErrorResponse.of(statusCode.value(), messageOf(statusCode));
+            : ErrorResponse.of(statusCode.value(), ErrorCode.ofStatus(statusCode));
     return super.handleExceptionInternal(e, errorBody, headers, statusCode, request);
-  }
-
-  private String messageOf(HttpStatusCode statusCode) {
-    if (statusCode.value() == HttpStatus.NOT_FOUND.value()) {
-      return ErrorCode.RESOURCE_NOT_FOUND.getMessage();
-    }
-    if (statusCode.value() == HttpStatus.METHOD_NOT_ALLOWED.value()) {
-      return ErrorCode.METHOD_NOT_ALLOWED.getMessage();
-    }
-    if (statusCode.value() == HttpStatus.UNSUPPORTED_MEDIA_TYPE.value()) {
-      return ErrorCode.UNSUPPORTED_MEDIA_TYPE.getMessage();
-    }
-    return statusCode.is5xxServerError()
-        ? ErrorCode.INTERNAL_ERROR.getMessage()
-        : ErrorCode.INVALID_REQUEST.getMessage();
   }
 
   // 제약 이름으로 어느 값이 겹쳤는지 가려냄

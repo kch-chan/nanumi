@@ -109,7 +109,7 @@ class GlobalExceptionHandlerTest {
   @Test
   @DisplayName("우리가 넣은 본문은 그대로 둠")
   void 우리_본문은_유지() {
-    ErrorResponse ours = ErrorResponse.of(400, "닉네임을 입력해 주세요.");
+    ErrorResponse ours = ErrorResponse.of(ErrorCode.VALIDATION_FAILED, "닉네임을 입력해 주세요.");
 
     Object body =
         invokeHandleExceptionInternal(new RuntimeException("검증 실패"), ours, HttpStatus.BAD_REQUEST);

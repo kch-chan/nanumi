@@ -122,7 +122,7 @@ class SecurityFilterChainTest {
     assertThat(response.getStatus()).isEqualTo(403);
     assertThat(response.getContentType()).startsWith("application/json");
     assertThat(response.getContentAsString())
-        .isEqualTo("{\"status\":403,\"message\":\"접근 권한이 없습니다.\"}");
+        .isEqualTo("{\"status\":403,\"code\":\"NME1007\",\"message\":\"접근 권한이 없습니다.\"}");
   }
 
   // 체인 안에서 403 을 담당하는 필터를 찾아 그 처리기를 꺼냄

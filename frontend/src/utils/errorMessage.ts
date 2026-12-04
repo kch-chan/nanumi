@@ -12,17 +12,25 @@ export function getErrorMessage(
   return fallback;
 }
 
-// getErrorCode 는 지웠음
+// 나누미 전용 실패 코드(NME + 숫자 4자리)를 꺼냄
 //
-// 백엔드 ErrorResponse 는 (status, message) 두 칸뿐이라 code 를 보내지 않음.
-// 그래서 error.response.data.code 는 언제나 undefined 였고, 이 함수는 항상 null 을 돌려줬음.
-// "문구 대신 code 로 분기하라" 는 주석까지 달려 있어서 그대로 믿고 쓰면 조용히 깨지는 자리였음
+// 상황별로 화면을 다르게 그려야 할 때는 이걸 씀.
+// status 로 나누면 한 값을 여러 상황이 나눠 써서 구분이 안 됨
+// (409 는 이메일 중복 NME2001 과 닉네임 중복 NME2002 둘 다, 401 은 비밀번호 불일치 NME3001 과
+//  토큰 문제 NME7001·NME7002 둘 다임)
 //
-// 상황별 분기가 필요하면 아래 getErrorStatus 로 상태 코드를 보거나,
-// 서버 ErrorResponse 에 code 를 먼저 추가해야 함(docs/api-spec.md 와 ResponseDtoTest 도 함께 고칠 것)
+// 응답 자체가 없거나(네트워크 끊김) 우리 서버가 만든 본문이 아니면 null 임.
+// 프록시·로드밸런서가 끼어들어 HTML 을 돌려주는 경우가 있어서 문자열인지도 확인함
+export function getErrorCode(error: unknown): string | null {
+  if (axios.isAxiosError<ErrorResponse>(error)) {
+    const code = error.response?.data?.code;
+    return typeof code === 'string' ? code : null;
+  }
+  return null;
+}
 
 // HTTP 상태 코드를 꺼냄. 네트워크가 끊겨 응답 자체가 없으면 null 임
-// 429(횟수 제한)처럼 상태만으로 판단할 때 씀
+// 우리 서버를 거치지 않은 응답(게이트웨이의 502 등)처럼 code 가 없는 경우에 씀
 export function getErrorStatus(error: unknown): number | null {
   if (axios.isAxiosError(error)) {
     return error.response?.status ?? null;

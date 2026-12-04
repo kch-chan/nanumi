@@ -145,7 +145,11 @@ describe('SignupFunnel', () => {
   it('가입에 성공하면 완료 단계로 넘어가고 동의 기록을 함께 보낸다', async () => {
     const signup = vi
       .spyOn(authApi, 'signup')
-      .mockResolvedValue({ message: '가입이 완료되었습니다.', user });
+      .mockResolvedValue({
+        code: 'NMS2001',
+        message: '가입이 완료되었습니다.',
+        user,
+      });
     renderFunnel();
 
     fireEvent.click(screen.getByText('전체 동의'));
@@ -168,7 +172,11 @@ describe('SignupFunnel', () => {
   it('동·호를 비우면 아예 보내지 않는다', async () => {
     const signup = vi
       .spyOn(authApi, 'signup')
-      .mockResolvedValue({ message: '가입이 완료되었습니다.', user });
+      .mockResolvedValue({
+        code: 'NMS2001',
+        message: '가입이 완료되었습니다.',
+        user,
+      });
     renderFunnel();
 
     fireEvent.click(screen.getByText('전체 동의'));

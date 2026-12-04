@@ -39,37 +39,44 @@ export interface UserResponse {
   role: string;
 }
 
+// 성공 응답에도 코드가 실려 나옴(NMS + 숫자 4자리).
+// message 는 화면에 그대로 띄우는 문구고, 분기가 필요하면 code 를 봄
 export interface SignupResponse {
+  code: string;
   message: string;
   user: UserResponse;
 }
 
 export interface LoginResponse {
+  code: string;
+  message: string;
   accessToken: string;
   refreshToken: string;
   user: UserResponse;
 }
 
 export interface LogoutResponse {
+  code: string;
   message: string;
 }
 
 export interface WithdrawalResponse {
+  code: string;
   message: string;
   withdrawnAt: string;
 }
 
-// 실패 응답임. 서버가 내려주는 칸은 이 둘뿐임
-// (backend ErrorResponse.java 는 record (int status, String message) 이고,
-//  SecurityConfig.writeError 가 필터 단계에서 쓰는 JSON 도 같은 두 칸임)
+// 실패 응답임. 서버가 내려주는 칸은 이 셋뿐임
+// (backend ErrorResponse.java 는 record (int status, String code, String message) 이고,
+//  SecurityConfig.writeError 가 필터 단계에서 쓰는 JSON 도 같은 세 칸임)
 //
-// 전에는 여기에 code / path / timestamp 가 선언돼 있었고 "화면에서 분기할 때는 code 를 봐야 함"
-// 이라고 적혀 있었는데, 서버가 보내지 않는 칸이라 읽으면 언제나 undefined 였음.
-// 상황별로 다르게 보여 줘야 하면 status(getErrorStatus)로 분기하거나,
-// 서버 ErrorResponse 에 code 를 먼저 추가해야 함
-// (docs/api-spec.md 의 "오류 응답" 과 ResponseDtoTest 도 두 칸으로 못 박아 두었으므로 함께 고쳐야 함)
+// code 는 나누미 전용 실패 코드임(NME + 숫자 4자리).
+// status 는 여러 상황이 한 값을 나눠 쓰므로(409 가 이메일 중복·닉네임 중복 둘 다)
+// 화면 분기는 code 로 하고, status 는 서버가 어떤 상태로 답했는지 볼 때만 씀
+// (코드 목록은 docs/api-spec.md 의 "오류 응답" 에 있음)
 export interface ErrorResponse {
   status: number;
+  code: string;
   message: string;
 }
 
@@ -79,6 +86,8 @@ export interface RefreshRequest {
 
 // 토큰 재발급 응답임. 리프레시 토큰도 매번 새로 나옴(회전)
 export interface TokenResponse {
+  code: string;
+  message: string;
   accessToken: string;
   refreshToken: string;
 }

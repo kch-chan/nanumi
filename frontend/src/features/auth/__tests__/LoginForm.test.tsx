@@ -77,6 +77,8 @@ describe('LoginForm', () => {
 
   it('성공하면 토큰을 담고 홈으로 간다', async () => {
     vi.spyOn(authApi, 'login').mockResolvedValue({
+      code: 'NMS3001',
+      message: '로그인에 성공하였습니다',
       accessToken: 'access',
       refreshToken: 'refresh',
       user,

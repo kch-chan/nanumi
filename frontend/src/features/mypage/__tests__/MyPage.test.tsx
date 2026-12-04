@@ -151,6 +151,7 @@ describe('MyPage', () => {
 
     it('탈퇴하면 로그인 정보를 지우고 홈으로 간다', async () => {
       const withdraw = vi.spyOn(authApi, 'withdraw').mockResolvedValue({
+        code: 'NMS6001',
         message: '탈퇴되었습니다.',
         withdrawnAt: '2026-11-30T12:00:00',
       });
@@ -175,6 +176,7 @@ describe('MyPage', () => {
 
     it('탈퇴 사유를 비우면 보내지 않는다', async () => {
       const withdraw = vi.spyOn(authApi, 'withdraw').mockResolvedValue({
+        code: 'NMS6001',
         message: '탈퇴되었습니다.',
         withdrawnAt: '2026-11-30T12:00:00',
       });
